@@ -5,13 +5,16 @@ import { Button, Card, Chip, Modal, Progress, Stars, PieceIcon, Confetti, cx } f
 import { Icon } from '../ui/icons';
 import { RichText } from '../ui/RichText';
 import { lessonById, LESSONS, STAGES, nextLesson, STAGE_DONE_TEXT } from '../content/stages';
-import type { Step, TapTarget, Goal } from '../content/types';
+import type { Step, TapTarget, Goal, PlayGoal } from '../content/types';
+import { engine } from '../chess/engineClient';
+import { threatsAgainst } from '../chess/facts';
+import { judgeUser, judgeOpp, goalLabel, matDiff, type Verdict } from '../content/playrules';
 import { minMoves } from '../content/solver';
 import { fileSquares, rankSquares } from '../content/fen';
 import { navigate } from '../app/router';
 import { sound } from '../app/sound';
 import { updateProfile, addXp, noteTopic, noteMistake, useProfile, levelInfo, getProfile } from '../app/store';
-import { nomIndef, akkDef, NAME } from '../chess/german';
+import { nomIndef, akkDef, nomDef, NAME, sanDe } from '../chess/german';
 import { setTeacherContext } from '../app/teacherContext';
 
 type Feedback = { tone: 'good' | 'bad' | 'info'; text: string } | null;
@@ -23,6 +26,7 @@ interface StepApi {
   done: boolean;
   coords: boolean;
   dests: boolean;
+  hint: boolean;
 }
 
 const ALL = (() => { const o: string[] = []; for (const f of 'abcdefgh') for (let r = 1; r <= 8; r++) o.push(f + r); return o; })();
@@ -241,13 +245,21 @@ function TapStep({ step, api }: { step: Extract<Step, { t: 'tap' }>; api: StepAp
   const targets = useMemo(() => resolveTargets(step.targets, step.fen), [step]);
   const [mistakes, setMistakes] = useState(0);
   const [flash, setFlash] = useState<{ square: string; kind: 'good' | 'bad'; n: number } | null>(null);
-  const [found, setFound] = useState<string | null>(null);
+  const [found, setFound] = useState<string[]>([]);
   const onTap = (sq: string) => {
     if (api.done) return;
+    if (step.all && found.includes(sq)) return;
     if (targets.includes(sq)) {
-      setFound(sq);
+      const now = [...found, sq];
+      setFound(now);
       setFlash({ square: sq, kind: 'good', n: Date.now() });
-      api.setFeedback({ tone: 'good', text: mistakes ? 'Jetzt stimmt es!' : 'Richtig!' });
+      if (step.all && now.length < targets.length) {
+        const left = targets.length - now.length;
+        api.setFeedback({ tone: 'good', text: `Richtig! Noch ${left} ${left === 1 ? 'Feld' : 'Felder'}.` });
+        sound('tap');
+        return;
+      }
+      api.setFeedback({ tone: 'good', text: step.all ? (mistakes ? 'Alle gefunden!' : 'Alle gefunden – fehlerfrei!') : mistakes ? 'Jetzt stimmt es!' : 'Richtig!' });
       api.complete(mistakes === 0);
       sound('good');
     } else {
@@ -259,8 +271,8 @@ function TapStep({ step, api }: { step: Extract<Step, { t: 'tap' }>; api: StepAp
     }
   };
   const marks: Record<string, MarkKind> = { ...(step.marks || {}) };
-  if (found) marks[found] = 'found';
-  return <Board fen={step.fen ?? EMPTY_FEN} onSquareTap={onTap} coords={step.coords ?? api.coords} marks={marks} flash={flash} />;
+  for (const f of found) marks[f] = 'found';
+  return <Board fen={step.fen ?? EMPTY_FEN} onSquareTap={onTap} coords={step.coords ?? api.coords} marks={marks} flash={flash} orientation={step.orientation} />;
 }
 
 function FindStep({ step, api }: { step: Extract<Step, { t: 'find' }>; api: StepApi }) {
@@ -364,7 +376,7 @@ function SelectStep({ step, api }: { step: Extract<Step, { t: 'select' }>; api: 
 
 function QuizBoard({ step, coords }: { step: Extract<Step, { t: 'quiz' }>; coords: boolean }) {
   const chess = useMemo(() => new Chess(step.fen!), [step.fen]);
-  return <Board fen={step.fen!} coords={step.coords ?? coords} marks={step.marks} arrows={step.arrows} check={chess.checkSquare()} />;
+  return <Board fen={step.fen!} coords={step.coords ?? coords} marks={step.marks} arrows={step.arrows} check={chess.checkSquare()} orientation={step.orientation} />;
 }
 
 function QuizOptions({ step, api }: { step: Extract<Step, { t: 'quiz' }>; api: StepApi }) {
@@ -419,7 +431,18 @@ const GOAL_WRONG: Partial<Record<Goal, string>> = {
   ep: 'Das war kein Schlag en passant. Dein Bauer zieht schräg auf das Feld, das der gegnerische Bauer **übersprungen** hat.',
   'promote-q': 'Gesucht war die **Dame** – die stärkste Figur.',
   'promote-n': 'Mit dieser Figur gewinnst du hier nichts. Welche Figur greift von d8 aus König **und** Dame an?',
+  'stop-mate': 'Vorsicht – danach kann dein Gegner **sofort mattsetzen**. Welches Feld oder welche Linie musst du absichern?',
 };
+
+function mateInOne(c: Chess): string | null {
+  for (const m of c.moves()) {
+    c.move(m.uci);
+    const mate = c.isCheckmate();
+    c.undo();
+    if (mate) return m.san;
+  }
+  return null;
+}
 
 function goalMet(goal: Goal, mv: Move, after: Chess): boolean {
   switch (goal) {
@@ -436,6 +459,8 @@ function goalMet(goal: Goal, mv: Move, after: Chess): boolean {
     case 'promote': return !!mv.promotion;
     case 'promote-q': return mv.promotion === 'q';
     case 'promote-n': return mv.promotion === 'n';
+    case 'safe': return threatsAgainst(after, mv.color).every((t) => !t.hanging);
+    case 'stop-mate': return !after.isCheckmate() && mateInOne(after) === null;
   }
 }
 
@@ -446,6 +471,10 @@ function wrongText(goal: Goal | undefined, mv: Move, after: Chess): string {
     return 'Kein Schach. Ein Matt beginnt immer mit einem Angriff auf den König.';
   }
   if (goal === 'promote-q' && mv.promotion) return `Umgewandelt in: ${NAME[mv.promotion]}. ${GOAL_WRONG['promote-q']}`;
+  if (goal === 'safe') {
+    const t = threatsAgainst(after, mv.color).find((x) => x.hanging);
+    if (t) return `Danach steht ${nomDef(t.type)} auf **${t.square}** noch gefährdet. ${t.defenders.length ? 'Er wird von einer billigeren Figur angegriffen – Deckung allein reicht hier nicht.' : 'Niemand deckt ihn.'} Versuch es noch einmal.`.replace(/Er wird|ihn\./g, (m) => t.type === 'q' ? (m === 'Er wird' ? 'Sie wird' : 'sie.') : m);
+  }
   return (goal && GOAL_WRONG[goal]) || 'Das ist ein erlaubter Zug, aber nicht die Lösung. Versuch es noch einmal.';
 }
 
@@ -488,7 +517,7 @@ function MoveStep({ step, api }: { step: Extract<Step, { t: 'move' }>; api: Step
     <Board fen={fen} interactive={!api.done && !busy} movable={new Chess(start).turnColor()} dests={dests} onMove={onMove} lastMove={last}
       arrows={api.done ? undefined : step.arrows} marks={step.marks} coords={api.coords} showDests={step.dots !== false && api.dests}
       resetKey={rk} isPromotion={(f, t) => chess.isPromotion(f, t)} check={chess.checkSquare()}
-      mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} />
+      mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} orientation={step.orientation} />
   );
 }
 
@@ -526,6 +555,208 @@ function PlaceStep({ step, api }: { step: Extract<Step, { t: 'place' }>; api: St
     }
   };
   return <Board fen={fen} onSquareTap={onTap} coords={api.coords} flash={flash} />;
+}
+
+/* ---------- Geführte Zugfolge ---------- */
+
+function moverAt(startTurn: Color, ply: number): Color { return ply % 2 === 0 ? startTurn : startTurn === 'w' ? 'b' : 'w'; }
+function sameMove(played: string, expected: string) { return played === expected || (expected.length === 4 && played.slice(0, 4) === expected); }
+
+function LineStep({ step, api }: { step: Extract<Step, { t: 'line' }>; api: StepApi }) {
+  const startTurn = useMemo(() => new Chess(step.fen).turnColor(), [step.fen]);
+  const side: Color = step.side ?? startTurn;
+  const [ply, setPly] = useState(0);
+  const [fen, setFen] = useState(step.fen);
+  const [last, setLast] = useState<[string, string] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [rk, setRk] = useState(0);
+  const [mistakes, setMistakes] = useState(0);
+  const [shown, setShown] = useState(false);
+  const timers = useRef<number[]>([]);
+  const chess = useMemo(() => new Chess(fen), [fen]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  const finish = (text: string) => {
+    api.setFeedback({ tone: 'good', text });
+    api.complete(mistakes === 0 && !shown);
+    setTimeout(() => sound('good'), 200);
+  };
+
+  // Gegnerzüge automatisch ausführen
+  const autoplay = (fromFen: string, fromPly: number, prevNote?: string) => {
+    if (fromPly >= step.moves.length || moverAt(startTurn, fromPly) === side) return;
+    setBusy(true);
+    timers.current.push(window.setTimeout(() => {
+      const c = new Chess(fromFen);
+      const mv = c.move(step.moves[fromPly]);
+      if (!mv) { setBusy(false); return; }
+      sound(c.inCheck() ? 'check' : mv.captured ? 'capture' : 'move');
+      const nf = c.fen();
+      setFen(nf); setLast([mv.from, mv.to]); setPly(fromPly + 1); setBusy(false);
+      const note = step.notes?.[fromPly];
+      const text = [prevNote, note ? `**${sanDe(mv.san)}** – ${note}` : `Antwort: **${sanDe(mv.san)}**.`].filter(Boolean).join('\n\n');
+      if (fromPly + 1 >= step.moves.length) finish([text, step.success].join('\n\n'));
+      else { api.setFeedback({ tone: 'info', text }); autoplay(nf, fromPly + 1); }
+    }, prevNote ? 900 : 700));
+  };
+  useEffect(() => { autoplay(step.fen, 0); }, []); // eslint-disable-line
+
+  const expected = step.moves[ply];
+  const onMove = (from: string, to: string, promotion?: PieceType) => {
+    if (api.done || busy || ply >= step.moves.length) return;
+    const c = new Chess(fen);
+    const mv = c.move({ from, to, promotion });
+    if (!mv) return;
+    const final = ply === step.moves.length - 1;
+    const ok = sameMove(mv.uci, expected) || (final && !!step.last && goalMet(step.last, mv, c));
+    sound(c.inCheck() ? 'check' : mv.captured ? 'capture' : 'move');
+    setFen(c.fen()); setLast([from, to]);
+    if (ok) {
+      setShown(false);
+      const note = step.notes?.[ply];
+      const text = note ? `**${sanDe(mv.san)}** – ${note}` : `**${sanDe(mv.san)}** – richtig!`;
+      if (final) { finish([note ? text : '', step.success].filter(Boolean).join('\n\n')); setPly(ply + 1); return; }
+      api.setFeedback({ tone: 'good', text });
+      setPly(ply + 1);
+      autoplay(c.fen(), ply + 1, text);
+    } else {
+      setMistakes((m) => m + 1);
+      api.mistake();
+      const generic = final && step.last ? wrongText(step.last, mv, c)
+        : `**${sanDe(mv.san)}** ist erlaubt, passt hier aber nicht zum Plan. ${step.hint ? 'Schau dir den Tipp an.' : 'Versuch es noch einmal.'}`;
+      api.setFeedback({ tone: 'bad', text: step.wrong?.[mv.uci] || generic });
+      setTimeout(() => sound('bad'), 150);
+      setBusy(true);
+      const back = fen;
+      timers.current.push(window.setTimeout(() => { setFen(back); setLast(null); setRk((k) => k + 1); setBusy(false); }, 1300));
+    }
+  };
+
+  const yourTurn = !api.done && !busy && ply < step.moves.length && moverAt(startTurn, ply) === side;
+  const arrows = [...(ply === 0 && step.arrows ? step.arrows : []), ...(yourTurn && (shown || api.hint) && expected && (shown || !step.hint) ? [{ from: expected.slice(0, 2), to: expected.slice(2, 4), color: 'blue' as const }] : [])];
+  const userPlies = step.moves.filter((_, k) => moverAt(startTurn, k) === side).length;
+  const userDone = step.moves.slice(0, ply).filter((_, k) => moverAt(startTurn, k) === side).length;
+  return (
+    <div>
+      <Board fen={fen} orientation={step.orientation ?? side} interactive={yourTurn} movable={side} dests={chess.legalTargets()} onMove={onMove}
+        lastMove={last} arrows={arrows.length ? arrows : undefined} marks={ply === 0 ? step.marks : undefined} coords={api.coords} showDests={api.dests}
+        resetKey={rk} isPromotion={(f, t) => chess.isPromotion(f, t)} check={chess.checkSquare()}
+        mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} />
+      <div className="mt-2 px-3 sm:px-1 flex items-center justify-between gap-2 text-[14px] text-muted min-h-9">
+        <span className="tnum">{api.done ? 'Zugfolge geschafft' : busy && moverAt(startTurn, ply) !== side ? 'Der Gegner antwortet …' : `Dein Zug · ${Math.min(userDone + 1, userPlies)} von ${userPlies}`}</span>
+        {!api.done && mistakes > 0 && !shown && <Button kind="ghost" small icon="eye" onClick={() => { setShown(true); api.mistake(); }}>Zug zeigen</Button>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Spielaufgabe gegen den Computer ---------- */
+
+function PlayStep({ step, api }: { step: Extract<Step, { t: 'play' }>; api: StepApi }) {
+  const user = useMemo(() => new Chess(step.fen).turnColor(), [step.fen]);
+  const startDiff = useMemo(() => matDiff(new Chess(step.fen), user), [step.fen, user]);
+  const [moves, setMoves] = useState<string[]>([]);
+  const [last, setLast] = useState<[string, string] | null>(null);
+  const [state, setState] = useState<'play' | 'won' | 'lost'>('play');
+  const [thinking, setThinking] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [helped, setHelped] = useState(false);
+  const [suggest, setSuggest] = useState<string | null>(null);
+  const [rk, setRk] = useState(0);
+  const gen = useRef(0);
+  const fen = useMemo(() => { const c = new Chess(step.fen); for (const m of moves) c.move(m); return c.fen(); }, [moves, step.fen]);
+  const chess = useMemo(() => new Chess(fen), [fen]);
+  const userMoves = Math.ceil(moves.length / 2);
+  const goal = step.goal;
+  const limit = step.limit;
+
+  useEffect(() => { api.setFeedback({ tone: 'info', text: goalLabel(goal, limit) }); return () => { gen.current++; }; }, []); // eslint-disable-line
+
+  const lose = (text: string) => {
+    setState('lost');
+    setAttempts((a) => a + 1);
+    api.mistake();
+    api.setFeedback({ tone: 'bad', text: text + ' Tippe auf „Nochmal“ und versuch es erneut.' });
+    setTimeout(() => sound('bad'), 200);
+  };
+  const win = (text?: string) => {
+    setState('won');
+    api.setFeedback({ tone: 'good', text: text ? `${text}\n\n${step.success}` : step.success });
+    api.complete(attempts === 0 && !helped);
+    setTimeout(() => sound('good'), 250);
+  };
+  const restart = () => {
+    gen.current++;
+    setMoves([]); setLast(null); setState('play'); setThinking(false); setSuggest(null); setRk((k) => k + 1);
+    api.setFeedback({ tone: 'info', text: goalLabel(goal, limit) });
+  };
+
+  const apply = (v: Verdict): boolean => {
+    if (!v) return false;
+    if (v.kind === 'win') win(v.text); else lose(v.text ?? '');
+    return true;
+  };
+  const checkAfterUser = (c: Chess, mv: Move) => apply(judgeUser(c, mv, goal, user, startDiff));
+  const checkAfterOpp = (c: Chess, mv: Move, n: number) => apply(judgeOpp(c, mv, goal, user, startDiff, n, limit));
+
+  const onMove = (from: string, to: string, promotion?: PieceType) => {
+    if (state !== 'play' || thinking) return;
+    const c = new Chess(fen);
+    const mv = c.move({ from, to, promotion });
+    if (!mv) return;
+    sound(c.inCheck() ? 'check' : mv.captured ? 'capture' : 'move');
+    const list = [...moves, mv.uci];
+    setMoves(list); setLast([from, to]); setSuggest(null);
+    const n = Math.ceil(list.length / 2);
+    if (checkAfterUser(c, mv)) return;
+    if (state === 'play') api.setFeedback({ tone: 'info', text: `${goalLabel(goal, limit)} · Zug ${n}${limit && goal !== 'hold' ? ` von ${limit}` : ''}` });
+    setThinking(true);
+    const my = ++gen.current;
+    const t0 = Date.now();
+    engine.bestMove(step.fen, list, step.level ?? 4).then((r) => {
+      const res = r as { uci: string };
+      const wait = Math.max(0, 450 - (Date.now() - t0));
+      setTimeout(() => {
+        if (gen.current !== my) return;
+        setThinking(false);
+        if (!res.uci) return;
+        const c2 = new Chess(step.fen);
+        for (const m of list) c2.move(m);
+        const om = c2.move(res.uci);
+        if (!om) return;
+        sound(c2.inCheck() ? 'check' : om.captured ? 'capture' : 'move');
+        setMoves([...list, om.uci]); setLast([om.from, om.to]);
+        checkAfterOpp(c2, om, n);
+      }, wait);
+    }).catch(() => { if (gen.current === my) setThinking(false); });
+  };
+
+  const askSuggestion = () => {
+    setHelped(true);
+    api.mistake();
+    engine.analyse(fen, [], 700).then((r) => {
+      const res = r as { best: string };
+      if (res.best) setSuggest(res.best);
+    }).catch(() => {});
+  };
+
+  return (
+    <div>
+      <Board fen={fen} orientation={step.orientation ?? user} interactive={state === 'play' && !thinking} movable={user}
+        dests={chess.legalTargets()} onMove={onMove} lastMove={last} coords={api.coords} showDests={api.dests}
+        marks={moves.length === 0 ? step.marks : undefined} resetKey={rk}
+        arrows={suggest && state === 'play' ? [{ from: suggest.slice(0, 2), to: suggest.slice(2, 4), color: 'blue' }] : undefined}
+        isPromotion={(f, t) => chess.isPromotion(f, t)} check={chess.checkSquare()}
+        mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} />
+      <div className="mt-2 px-3 sm:px-1 flex items-center justify-between gap-2 text-[14px] text-muted min-h-9">
+        <span className="tnum">{state === 'won' ? 'Geschafft!' : state === 'lost' ? 'Nicht geschafft' : thinking ? 'Der Computer überlegt …' : `Zug ${userMoves + 1}${limit && goal !== 'hold' ? ` von ${limit}` : ''}`}</span>
+        <span className="flex gap-1">
+          {state === 'play' && !thinking && <Button kind="ghost" small icon="bulb" onClick={askSuggestion}>Zugvorschlag</Button>}
+          {(state === 'lost' || (state === 'play' && moves.length > 0)) && <Button kind={state === 'lost' ? 'primary' : 'ghost'} small icon="refresh" onClick={restart}>Nochmal</Button>}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /* ---------- Lektion ---------- */
@@ -573,7 +804,7 @@ export function LessonScreen({ id }: { id: string }) {
   const s = profile.settings;
 
   const api: StepApi = {
-    graded, done, coords: s.coords, dests: s.dests,
+    graded, done, coords: s.coords, dests: s.dests, hint,
     complete: (firstTry: boolean) => {
       if (done) return;
       results.current[i] = { graded, firstTry: firstTry && stepFirst.current && !hint };
@@ -620,7 +851,7 @@ export function LessonScreen({ id }: { id: string }) {
   if (summary) return <LessonSummary lessonId={lesson.id} summary={summary} confetti={confetti} onRepeat={() => { setSummary(null); results.current = {}; go(0); }} />;
 
   const hasBoard = (step.t === 'info' && infoBoard(step) && !!step.fen) || (step.t === 'quiz' && !!step.fen) ||
-    ['explore', 'stars', 'capture', 'tap', 'find', 'select', 'move', 'place'].includes(step.t);
+    ['explore', 'stars', 'capture', 'tap', 'find', 'select', 'move', 'place', 'line', 'play'].includes(step.t);
   const hintText = 'hint' in step ? step.hint : undefined;
   const pct = (i + (canGo ? 1 : 0)) / lesson.steps.length;
 
@@ -636,6 +867,8 @@ export function LessonScreen({ id }: { id: string }) {
       case 'quiz': return step.fen ? <QuizBoard key={i} step={step} coords={s.coords} /> : null;
       case 'move': return <MoveStep key={i} step={step} api={api} />;
       case 'place': return <PlaceStep key={i} step={step} api={api} />;
+      case 'line': return <LineStep key={i} step={step} api={api} />;
+      case 'play': return <PlayStep key={i} step={step} api={api} />;
       default: return null;
     }
   })();

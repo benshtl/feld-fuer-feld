@@ -5,7 +5,7 @@ import { minMoves } from '../src/content/solver';
 let fails = 0;
 const fail = (msg: string) => { fails++; console.log('FAIL ' + msg); };
 
-for (const l of LESSONS) {
+for (const l of LESSONS.filter((x) => x.stage <= 2)) {
   let graded = 0, afterCheck = false;
   l.steps.forEach((s, i) => {
     const where = `${l.id} Schritt ${i + 1} (${s.t})`;

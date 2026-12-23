@@ -32,6 +32,7 @@ export const TOPIC_LABEL: Record<string, { label: string; lesson?: string }> = {
   partieende: { label: 'Partieende und Ergebnis', lesson: 's2-08' },
   regeln: { label: 'Alle Regeln (Prüfung)', lesson: 's2-09' },
 };
+for (const l of LESSONS) if (!TOPIC_LABEL[l.topic]) TOPIC_LABEL[l.topic] = { label: l.title, lesson: l.id };
 const MISTAKE_LABEL: Record<string, string> = {
   'partie:figur-eingestellt': 'Figuren ungeschützt stehen gelassen',
   'partie:matt-zugelassen': 'Matt zugelassen',

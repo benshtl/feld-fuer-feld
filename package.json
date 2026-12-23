@@ -1,13 +1,14 @@
 {
   "name": "feld-fuer-feld",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Interaktive Schach-Lernplattform für absolute Anfänger (Deutsch)",
   "scripts": {
     "build": "node build.mjs dist",
-    "build:pwa": "node build.mjs docs --pwa",
-    "test": "tsx test/core.test.ts && tsx test/content.test.ts && tsx test/puzzles.test.ts && tsx test/engine.test.ts"
+    "build:pwa": "node build.mjs pwa --pwa",
+    "test": "tsx test/core.test.ts && tsx test/content.test.ts && tsx test/content-new.test.ts && tsx test/puzzles.test.ts && tsx test/engine.test.ts",
+    "test:inhalte": "tsx test/content-new.test.ts && tsx test/accept-eval.ts && tsx test/play-sim.ts"
   },
   "dependencies": {
     "react": "19.2.8",

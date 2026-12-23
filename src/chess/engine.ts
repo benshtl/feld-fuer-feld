@@ -417,7 +417,7 @@ export class Engine {
       else {
         let r = 0;
         const quiet = !(mFlags(m) & (F_CAPTURE | F_PROMO));
-        if (depth >= 3 && legal > 4 && quiet && !inCheck && !pos.inCheck()) r = legal > 10 ? 2 : 1;
+        if (ply > 0 && depth >= 3 && legal > 4 && quiet && !inCheck && !pos.inCheck()) r = legal > 10 ? 2 : 1;
         s = -this.negamax(depth - 1 - r, -alpha - 1, -alpha, ply + 1);
         if (s > alpha && (r > 0 || s < beta)) s = -this.negamax(depth - 1, -beta, -alpha, ply + 1);
       }
@@ -479,7 +479,8 @@ export class Engine {
       const s = this.negamax(d, -INF, INF, 0);
       if (this.stopped && d > 1) break;
       if (this.rootBest) { bestMove = this.rootBest; bestScore = s; done = d; }
-      if (Math.abs(s) > MATE - 100 && d >= 2) break;
+      // Matt gefunden: noch etwas tiefer suchen, damit auch ein kürzeres Matt sicher gefunden wird
+      if (Math.abs(s) > MATE - 100 && d >= 2 && d >= MATE - Math.abs(s) + 2) break;
       if (this.stopped) break;
     }
     return { move: bestMove, score: bestScore, depth: done, nodes: this.nodes, pv: this.pvLine(bestMove) };

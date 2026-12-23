@@ -1,5 +1,5 @@
 /* Stellungen bequem beschreiben: fenOf('Ke1 Qd1 pe7') – Großbuchstaben = Weiß, klein = Schwarz */
-import { sqIndex } from '../chess/core';
+import { sqIndex, Chess, START_FEN } from '../chess/core';
 
 export function fenOf(spec: string, turn: 'w' | 'b' = 'w', castling = '-'): string {
   const grid: string[][] = Array.from({ length: 8 }, () => Array(8).fill(''));
@@ -37,3 +37,38 @@ export const diagonal = (from: string, to: string) => {
   }
   return out;
 };
+
+/** Stellung nach einer Zugfolge in Kurznotation (englisch, z. B. 'e4 e5 Nf3'), ab Grundstellung oder einer FEN */
+export function after(san: string, fen?: string): string {
+  const c = new Chess(fen ?? START_FEN);
+  for (const m of san.trim().split(/\s+/).filter(Boolean)) {
+    if (/^\d+\.+$/.test(m)) continue;
+    if (!c.move(m)) throw new Error(`Zug ${m} nicht legal (${c.fen()})`);
+  }
+  return c.fen();
+}
+
+/** Zugfolge in Kurznotation → Langnotation (UCI) */
+export function uci(san: string, fen?: string): string[] {
+  const c = new Chess(fen ?? START_FEN);
+  const out: string[] = [];
+  for (const m of san.trim().split(/\s+/).filter(Boolean)) {
+    if (/^\d+\.+$/.test(m)) continue;
+    const mv = c.move(m);
+    if (!mv) throw new Error(`Zug ${m} nicht legal (${c.fen()})`);
+    out.push(mv.uci);
+  }
+  return out;
+}
+
+/** Spiegelt eine Stellung links ↔ rechts (a-Linie ↔ h-Linie). Taktische Motive bleiben erhalten. */
+export function mirror(fen: string): string {
+  const [board, turn] = fen.split(' ');
+  const rows = board.split('/').map((row) => {
+    let exp = '';
+    for (const ch of row) exp += /\d/.test(ch) ? '.'.repeat(+ch) : ch;
+    exp = exp.split('').reverse().join('');
+    return exp.replace(/\.+/g, (m) => String(m.length));
+  });
+  return `${rows.join('/')} ${turn} - - 0 1`;
+}

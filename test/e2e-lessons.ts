@@ -4,6 +4,11 @@ import { Chess, withTurn, isDarkSquare, EMPTY_FEN, F_KCASTLE, F_QCASTLE, F_EP, t
 import { LESSONS } from '../src/content/stages';
 import type { Step } from '../src/content/types';
 import { fileSquares, rankSquares } from '../src/content/fen';
+import { analyse } from '../src/chess/engine';
+import { threatsAgainst } from '../src/chess/facts';
+
+let orient: 'w' | 'b' = 'w';
+const FROM = process.env.FROM || '';
 
 const URL = process.env.URL || 'http://localhost:8765/index.html';
 const errors: string[] = [];
@@ -16,12 +21,12 @@ async function squareXY(page: Page, sq: string, orientation: 'w' | 'b' = 'w') {
   return { x: box.x + (f + 0.5) * (box.width / 8), y: box.y + (7 - r + 0.5) * (box.height / 8) };
 }
 async function tap(page: Page, sq: string) {
-  const { x, y } = await squareXY(page, sq);
+  const { x, y } = await squareXY(page, sq, orient);
   await page.mouse.click(x, y);
   await page.waitForTimeout(90);
 }
 async function dragMove(page: Page, from: string, to: string) {
-  const a = await squareXY(page, from), b = await squareXY(page, to);
+  const a = await squareXY(page, from, orient), b = await squareXY(page, to, orient);
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
@@ -81,6 +86,29 @@ function tapTarget(s: Extract<Step, { t: 'tap' }>): string {
   return c.pieces().find((p) => (p.color === 'w' ? p.type.toUpperCase() : p.type) === t.piece)!.square;
 }
 
+
+const NAMES: Record<string, string> = { König: 'k', Dame: 'q', Turm: 'r', Läufer: 'b', Springer: 'n', Bauer: 'p' };
+/** Stellung aus den ARIA-Beschriftungen des Bretts lesen */
+async function boardFen(page: Page, turn: 'w' | 'b'): Promise<string> {
+  const labels = await page.locator('.board [role="gridcell"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') || ''));
+  const grid: string[][] = Array.from({ length: 8 }, () => Array(8).fill(''));
+  for (const l of labels) {
+    const [sq, desc] = l.split(', ');
+    if (!desc) continue;
+    const [col, name] = desc.split(' ');
+    const t = NAMES[name];
+    const ch = col.startsWith('weiß') ? t.toUpperCase() : t;
+    grid[8 - +sq[1]][sq.charCodeAt(0) - 97] = ch;
+  }
+  const rows = grid.map((r) => { let o = '', e = 0; for (const c of r) { if (!c) e++; else { if (e) { o += e; e = 0; } o += c; } } return o + (e || ''); });
+  return `${rows.join('/')} ${turn} - - 0 1`;
+}
+function mateIn1(c: Chess) { return c.moves().some((m) => { c.move(m.uci); const r = c.isCheckmate(); c.undo(); return r; }); }
+async function nextEnabled(page: Page) {
+  const btn = page.locator('main button').filter({ hasText: /^(Weiter|Lektion abschließen)/ }).last();
+  return (await btn.count()) > 0 && !(await btn.isDisabled());
+}
+
 async function next(page: Page) {
   const btn = page.locator('main button').filter({ hasText: /^(Weiter|Los geht’s|Lektion abschließen)/ }).last();
   await btn.waitFor({ state: 'visible' });
@@ -98,12 +126,16 @@ async function run() {
   await page.goto(URL);
   await page.waitForTimeout(600);
 
-  for (const lesson of LESSONS) {
+  for (const lesson of LESSONS.filter((l) => (!FROM || l.id >= FROM) && (!process.env.TO || l.id <= process.env.TO))) {
     await page.evaluate((id) => { location.hash = 'lektion-' + id; }, lesson.id);
     await page.waitForTimeout(400);
     for (let i = 0; i < lesson.steps.length; i++) {
       const s = lesson.steps[i];
       const where = `${lesson.id} Schritt ${i + 1} (${s.t})`;
+      orient = 'w';
+      if ('orientation' in s && s.orientation) orient = s.orientation;
+      if (s.t === 'line') orient = s.orientation ?? s.side ?? new Chess(s.fen).turnColor();
+      if (s.t === 'play') orient = s.orientation ?? new Chess(s.fen).turnColor();
       try {
         switch (s.t) {
           case 'info': case 'check': break;
@@ -112,7 +144,49 @@ async function run() {
             await page.locator('main button').filter({ hasText: s.options[s.answer] }).first().click();
             break;
           }
-          case 'tap': await tap(page, tapTarget(s)); break;
+          case 'tap': if (s.all && Array.isArray(s.targets)) { for (const q of s.targets) await tap(page, q); } else await tap(page, tapTarget(s)); break;
+          case 'line': {
+            const c = new Chess(s.fen);
+            const side = s.side ?? c.turnColor();
+            for (let k = 0; k < s.moves.length; k++) {
+              const mover = c.turnColor();
+              if (mover === side) { await page.waitForTimeout(150); await move(page, s.moves[k]); }
+              c.move(s.moves[k]);
+              if (mover !== side || k + 1 < s.moves.length) await page.waitForTimeout(mover !== side ? 400 : 1100);
+            }
+            await page.waitForTimeout(400);
+            break;
+          }
+          case 'play': {
+            const user = new Chess(s.fen).turnColor();
+            for (let n = 0; n < 60; n++) {
+              if (await nextEnabled(page)) break;
+              if (await page.getByRole('button', { name: 'Nochmal' }).filter({ hasText: 'Nochmal' }).count() && (await page.locator('text=Nicht geschafft').count())) throw new Error('Spielaufgabe verloren');
+              const fen = await boardFen(page, user);
+              const c = new Chess(fen);
+              const a = analyse(c, 400);
+              let pick = a.best;
+              if (s.goal === 'promote') {
+                const pm = c.moves().filter((m) => m.promotion === 'q');
+                if (pm.length) pick = pm[0].uci;
+                else for (const m of c.moves().filter((x) => x.piece === 'p' && !x.captured).sort((x, y) => (user === 'w' ? +y.to[1] - +x.to[1] : +x.to[1] - +y.to[1]))) { const d = c.clone(); d.move(m.uci); if (-analyse(d, 150).score >= a.score - 100) { pick = m.uci; break; } }
+              }
+              const d = c.clone();
+              const mv = d.move(pick)!;
+              await move(page, pick.length === 4 && mv.promotion ? pick + 'q' : pick);
+              const mine = d.fen().split(' ')[0];
+              // auf die Antwort des Computers warten (Brett ändert sich nach unserem Zug noch einmal)
+              for (let w = 0; w < 60; w++) {
+                await page.waitForTimeout(150);
+                if (await nextEnabled(page)) break;
+                if (await page.locator('text=Nicht geschafft').count()) break;
+                const f2 = (await boardFen(page, user)).split(' ')[0];
+                if (f2 !== mine && f2 !== fen.split(' ')[0]) { await page.waitForTimeout(100); break; }
+              }
+            }
+            if (!(await nextEnabled(page))) throw new Error('Spielaufgabe nicht geschafft');
+            break;
+          }
           case 'find': for (const q of s.seq) await tap(page, q); break;
           case 'select': {
             const c = new Chess(withTurn(s.fen, new Chess(s.fen).get(s.piece)!.color));
@@ -130,6 +204,8 @@ async function run() {
                   case 'escape-king': return m.piece === 'k'; case 'escape-capture': return !!m.captured; case 'escape-block': return m.piece !== 'k' && !m.captured;
                   case 'castle': return !!(m.flags & (F_KCASTLE | F_QCASTLE)); case 'castle-k': return !!(m.flags & F_KCASTLE); case 'castle-q': return !!(m.flags & F_QCASTLE);
                   case 'ep': return !!(m.flags & F_EP); case 'promote': return !!m.promotion; case 'promote-q': return m.promotion === 'q'; case 'promote-n': return m.promotion === 'n';
+                  case 'safe': return threatsAgainst(d, m.color).every((t) => !t.hanging);
+                  case 'stop-mate': return !d.isCheckmate() && !mateIn1(d);
                 } return false; };
               uci = c.moves().find(ok)!.uci;
             }

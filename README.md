@@ -20,13 +20,16 @@ npm install
 npm run build       # Fassung für Claude → dist/
 npm run build:pwa   # installierbare Offline-App → pwa/
 npm test            # Regel-Engine (Perft), Computergegner, Lektionen, Aufgaben
+npm run test:inhalte  # Stufen 3–7: Stellungen, Ziele, Zugfolgen; alle Spielaufgaben mit der Engine durchgespielt
 ```
 
 ## Aufbau
 
 - `src/chess/core.ts` – eigene Regel-Engine (0x88-Brett): alle FIDE-Regeln inkl. Rochade, en passant, Umwandlung, Patt, dreifache Wiederholung, 50-Züge-Regel, ungenügendes Material. Geprüft mit den Standard-Perft-Stellungen.
 - `src/chess/engine.ts` – Computergegner (Alpha-Beta-Suche, 5 Spielstärken), läuft im Web Worker (`worker.ts`).
-- `src/content/` – Lektionen (Stufe 1 und 2), Taktikaufgaben, Lexikon.
+- `src/content/` – Lernpfad mit 7 Stufen und 66 Lektionen (`stage1.ts` … `stage7.ts`), Taktikaufgaben, Lexikon.
+  - Übungsarten: Info, Antippen, Felder finden, Ziehen mit Ziel (`move`), geführte Zugfolgen mit Gegnerantworten (`line`, z. B. Eröffnungen und Kombinationen) und Spielaufgaben gegen den Computer (`play`: mattsetzen, umwandeln, Material gewinnen, Stellung halten).
+  - `playrules.ts` – Regeln für Spielaufgaben, gemeinsam für App und Tests.
 - `src/screens/` – Start, Lernpfad, Lektion, Spielen, Taktik, Schach verstehen, Lehrer, Statistik, Einstellungen.
 - `src/ui/` – Schachbrett, eigene Figurengrafiken, Bausteine. Figuren-Animationen (Bogen-Flug, Schlag-Effekt, umkippender König bei Matt, kreisendes Brett beim Drehen) laufen über die Web Animations API und schalten sich bei „Animationen aus“ bzw. „Bewegung reduzieren“ ab.
 

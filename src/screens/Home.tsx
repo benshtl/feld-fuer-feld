@@ -68,7 +68,7 @@ export function Home() {
             </h1>
             <p className="text-[17px] text-white/80 max-w-xl lg:mb-5">
               {fresh ? 'Du brauchst keine Vorkenntnisse. Jede Lektion dauert nur wenige Minuten, und du probierst alles direkt auf dem Brett aus.'
-                : nxt ? `Lektion ${nxt.stage}.${nxt.n} · ${nxt.goal}` : 'Du kennst alle Regeln. Wende sie gegen den Computer an – Stufe 3 mit den ersten eigenen Partien ist in Arbeit.'}
+                : nxt ? `Lektion ${nxt.stage}.${nxt.n} · ${nxt.goal}` : 'Du hast den ganzen Lernpfad geschafft! Jetzt heißt es: spielen, Taktik trainieren und jede Partie auswerten.'}
             </p>
             <div className="hidden lg:flex">{cta}</div>
           </div>

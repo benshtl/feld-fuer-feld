@@ -3,7 +3,7 @@ import { Card, Chip, Progress, Stars, cx } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { navigate } from '../app/router';
 import { useProfile } from '../app/store';
-import { LESSONS, STAGES, isUnlocked } from '../content/stages';
+import { LESSONS, STAGES, isUnlocked, nextLesson } from '../content/stages';
 import { PageHeader } from './shared';
 
 export function PathScreen() {
@@ -12,6 +12,7 @@ export function PathScreen() {
   const [openStage, setOpenStage] = useState<number | null>(null);
   const totalDone = LESSONS.filter((l) => done(l.id)).length;
   const starsTotal = LESSONS.reduce((s, l) => s + (p.lessons[l.id]?.stars || 0), 0);
+  const curStage = nextLesson(done)?.stage ?? STAGES[STAGES.length - 1].n;
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 pb-12">
@@ -21,7 +22,7 @@ export function PathScreen() {
         {STAGES.map((s) => {
           const lessons = LESSONS.filter((l) => l.stage === s.n);
           const count = lessons.filter((l) => done(l.id)).length;
-          const open = s.ready && (openStage === null ? true : openStage === s.n);
+          const open = s.ready && (openStage === null ? s.n === curStage : openStage === s.n);
           return (
             <Card key={s.n} className={cx('overflow-hidden', !s.ready && 'opacity-95')}>
               <button className="w-full text-left p-4 sm:p-5 flex gap-4 items-center" onClick={() => setOpenStage(open ? -1 : s.n)} aria-expanded={open}>

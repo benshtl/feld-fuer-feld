@@ -1,8 +1,13 @@
 import type { Lesson, StageInfo } from './types';
 import { STAGE1 } from './stage1';
 import { STAGE2 } from './stage2';
+import { STAGE3 } from './stage3';
+import { STAGE4 } from './stage4';
+import { STAGE5 } from './stage5';
+import { STAGE6 } from './stage6';
+import { STAGE7 } from './stage7';
 
-export const LESSONS: Lesson[] = [...STAGE1, ...STAGE2];
+export const LESSONS: Lesson[] = [...STAGE1, ...STAGE2, ...STAGE3, ...STAGE4, ...STAGE5, ...STAGE6, ...STAGE7];
 
 export function lessonById(id: string): Lesson | undefined { return LESSONS.find((l) => l.id === id); }
 
@@ -16,24 +21,24 @@ export const STAGES: StageInfo[] = [
     lessons: STAGE2.map((l) => ({ title: l.title })),
   },
   {
-    n: 3, title: 'Die ersten eigenen Partien', goal: 'Das Gelernte praktisch anwenden', ready: false,
-    lessons: ['Kleine Übungspartien', 'Spielerische Aufgaben mit wenigen Figuren', 'König und Dame gegen König', 'König und Turm gegen König', 'Einfache Mattaufgaben', 'Bedrohte Figuren erkennen', 'Eigene Figuren schützen'].map((title) => ({ title })),
+    n: 3, title: 'Die ersten eigenen Partien', goal: 'Das Gelernte praktisch anwenden', ready: true,
+    lessons: STAGE3.map((l) => ({ title: l.title })),
   },
   {
-    n: 4, title: 'Schachstrategie verstehen', goal: 'Warum ein Zug gut ist', ready: false,
-    lessons: ['Das Zentrum kontrollieren', 'Figuren entwickeln', 'Den König schützen', 'Warum die Rochade wichtig ist', 'Figuren nicht unnötig verlieren', 'Materialvorteile verstehen', 'Gute und schlechte Figuren erkennen', 'Bauernstruktur verstehen', 'Offene Linien nutzen', 'Wann sollte man Figuren tauschen?'].map((title) => ({ title })),
+    n: 4, title: 'Schachstrategie verstehen', goal: 'Warum ein Zug gut ist', ready: true,
+    lessons: STAGE4.map((l) => ({ title: l.title })),
   },
   {
-    n: 5, title: 'Taktisches Schach', goal: 'Gabeln, Fesselungen, Mattkombinationen', ready: false,
-    lessons: ['Doppelschach', 'Schachgabel', 'Fesselung', 'Spieß', 'Abzugsangriff', 'Doppelangriff', 'Ablenkung', 'Überlastung', 'Matt in einem Zug', 'Matt in zwei Zügen', 'Mattkombinationen'].map((title) => ({ title })),
+    n: 5, title: 'Taktisches Schach', goal: 'Gabeln, Fesselungen, Mattkombinationen', ready: true,
+    lessons: STAGE5.map((l) => ({ title: l.title })),
   },
   {
-    n: 6, title: 'Schacheröffnungen', goal: 'Eröffnungen verstehen statt auswendig lernen', ready: false,
-    lessons: ['Italienische Partie', 'Spanische Partie', 'Londoner System', 'Damengambit', 'Sizilianische Verteidigung', 'Französische Verteidigung', 'Caro-Kann-Verteidigung', 'Slawische Verteidigung'].map((title) => ({ title })),
+    n: 6, title: 'Schacheröffnungen', goal: 'Eröffnungen verstehen statt auswendig lernen', ready: true,
+    lessons: STAGE6.map((l) => ({ title: l.title })),
   },
   {
-    n: 7, title: 'Fortgeschrittenes Schach', goal: 'Mittelspiel, Endspiel, Berechnung', ready: false,
-    lessons: ['Mittelspiel verstehen', 'Positionsspiel', 'Bauernendspiele', 'Turmendspiele', 'König aktiv einsetzen', 'Berechnung von Zugfolgen', 'Kandidatenzüge erkennen', 'Gegnerische Pläne verstehen', 'Eigene Partien analysieren'].map((title) => ({ title })),
+    n: 7, title: 'Fortgeschrittenes Schach', goal: 'Mittelspiel, Endspiel, Berechnung', ready: true,
+    lessons: STAGE7.map((l) => ({ title: l.title })),
   },
 ];
 
@@ -45,6 +50,11 @@ export function nextLesson(done: (id: string) => boolean): Lesson | null {
 export const STAGE_DONE_TEXT: Record<number, string> = {
   1: 'Du kennst jetzt Brett, Figuren und das Schlagen.',
   2: 'Du kennst jetzt alle Schachregeln – du kannst richtige Partien spielen!',
+  3: 'Du gewinnst Mini-Partien, setzt mit Dame und Turm matt und schützt deine Figuren.',
+  4: 'Du weißt jetzt, warum ein Zug gut ist: Zentrum, Entwicklung, Königssicherheit, Struktur.',
+  5: 'Gabel, Fesselung, Spieß und Co. – du kennst die wichtigsten taktischen Waffen.',
+  6: 'Du kennst acht wichtige Eröffnungen – und vor allem ihre Ideen.',
+  7: 'Du hast den ganzen Lernpfad geschafft! Jetzt heißt es: spielen und analysieren.',
 };
 
 export function isUnlocked(id: string, done: (id: string) => boolean): boolean {
