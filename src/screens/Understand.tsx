@@ -81,7 +81,7 @@ function PiecesSection() {
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-start">
-        <div className="mx-auto w-full" style={{ maxWidth: 'min(100%, max(280px, calc(100svh - 320px)), 600px)' }}>
+        <div className="bw bw-understand bw-edge bw-edge-16">
           <Board fen={withTurn(fen)} interactive movable="w" dests={dests} resetKey={rk} coords={p.settings.coords} showDests
             onMove={(from, to, promotion) => { const c = new Chess(withTurn(fen)); const mv = c.move({ from, to, promotion }); if (mv) { sound(mv.captured ? 'capture' : 'move'); setFen(withTurn(c.fen())); } }}
             isPromotion={(f, tt) => chess.isPromotion(f, tt)} />
@@ -141,8 +141,8 @@ function CoordTrainer() {
     <>
       <PageHeader title="Koordinaten-Training" sub="Tippe so schnell wie möglich auf das genannte Feld." aside={<Chip tone="accent">Rekord: {p.coordBest || '–'}</Chip>} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:items-start">
-        <div className="mx-auto w-full" style={{ maxWidth: 'min(100%, max(280px, calc(100svh - 300px)), 620px)' }}>
-          <div className="flex items-center justify-between mb-2 px-1 min-h-14">
+        <div className="bw bw-understand bw-edge bw-edge-16">
+          <div className="flex items-center justify-between mb-2 px-4 sm:px-1 min-h-14">
             {running ? <span className="text-[40px] font-bold leading-none tnum text-brand-2 dark:text-accent">{target}</span>
               : <Button onClick={start} icon="play">{result ? 'Nochmal' : 'Start'}</Button>}
             <span className="text-right"><span className="block text-[22px] font-bold tnum">{score}</span><span className="text-[13px] text-muted tnum">{running ? `noch ${left} s` : '30 Sekunden'}</span></span>

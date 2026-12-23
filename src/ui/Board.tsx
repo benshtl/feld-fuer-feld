@@ -17,6 +17,8 @@ export interface BoardProps {
   onSquareTap?: (sq: string) => void;
   lastMove?: [string, string] | null;
   check?: string | null;
+  /** Feld des mattgesetzten Königs – er kippt um */
+  mated?: string | null;
   marks?: Record<string, MarkKind>;
   arrows?: Arrow[];
   stars?: string[];
@@ -34,7 +36,8 @@ export interface BoardProps {
 const FILES = 'abcdefgh';
 let idCounter = 1;
 
-interface PieceEl { id: number; square: string; type: PieceType; color: Color; fresh?: boolean }
+interface PieceEl { id: number; square: string; type: PieceType; color: Color; fresh?: boolean; wave?: number; delay?: number; kick?: { x: number; y: number } }
+interface Fx { id: number; square: string; kind: 'land' | 'capture'; delay: number }
 
 function parsePlacement(fen: string): { square: string; type: PieceType; color: Color }[] {
   const rows = fen.split(' ')[0].split('/');
@@ -54,14 +57,15 @@ function sqDist(a: string, b: string) {
   return Math.max(Math.abs(a.charCodeAt(0) - b.charCodeAt(0)), Math.abs(a.charCodeAt(1) - b.charCodeAt(1)));
 }
 
-function diffPieces(prev: PieceEl[], next: { square: string; type: PieceType; color: Color }[]): PieceEl[] {
+/** Ordnet die neue Stellung den bisherigen Figuren zu, damit gezogene Figuren gleiten können */
+function diffPieces(prev: PieceEl[], next: { square: string; type: PieceType; color: Color }[]): { pieces: PieceEl[]; gone: PieceEl[] } {
   const result: PieceEl[] = [];
   const bySq = new Map(prev.map((p) => [p.square, p]));
   const used = new Set<number>();
   const pending: typeof next = [];
   for (const n of next) {
     const p = bySq.get(n.square);
-    if (p && p.type === n.type && p.color === n.color) { result.push({ ...p, fresh: false }); used.add(p.id); }
+    if (p && p.type === n.type && p.color === n.color) { result.push({ ...p, fresh: false, wave: undefined }); used.add(p.id); }
     else pending.push(n);
   }
   const vanished = prev.filter((p) => !used.has(p.id));
@@ -72,10 +76,10 @@ function diffPieces(prev: PieceEl[], next: { square: string; type: PieceType; co
     });
     if (bi >= 0) {
       const v = vanished.splice(bi, 1)[0];
-      result.push({ ...v, square: n.square, fresh: false });
+      result.push({ ...v, square: n.square, fresh: false, wave: undefined });
     } else result.push({ id: idCounter++, ...n, fresh: true });
   }
-  return result;
+  return { pieces: result, gone: vanished };
 }
 
 function sqXY(square: string, orientation: Color) {
@@ -83,45 +87,181 @@ function sqXY(square: string, orientation: Color) {
   return orientation === 'w' ? { x: f, y: 7 - r } : { x: 7 - f, y: r };
 }
 
+function motionAllowed(animate: boolean) {
+  if (!animate) return false;
+  try {
+    if (document.documentElement.classList.contains('no-motion')) return false;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+  } catch { /* egal */ }
+  return true;
+}
+
+/** Figur gleitet in einem Bogen zum Ziel, hebt sich dabei an und federt beim Aufsetzen */
+function moveDuration(d: number) { return Math.round(Math.min(430, 200 + d * 30)); }
+
+function animateMove(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, flip: boolean): number {
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  const dur = flip ? 560 : moveDuration(d);
+  const arc = Math.min(42, 12 + d * 6);
+  const frames: Keyframe[] = [];
+  const N = flip ? 18 : 12;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    let x: number, y: number;
+    if (flip) {
+      // Brett drehen: Figuren kreisen um die Brettmitte und bleiben aufrecht
+      const a = Math.PI * t, k = 1 - 0.28 * Math.sin(a), rx = (from.x - 3.5) * k, ry = (from.y - 3.5) * k;
+      x = (3.5 + rx * Math.cos(a) - ry * Math.sin(a)) * 100;
+      y = (3.5 + rx * Math.sin(a) + ry * Math.cos(a)) * 100;
+    } else {
+      x = (from.x + (to.x - from.x) * t) * 100;
+      y = (from.y + (to.y - from.y) * t) * 100 - arc * 4 * t * (1 - t);
+    }
+    frames.push({ transform: `translate(${x}%, ${y}%)` });
+  }
+  try {
+    const anim = el.animate(frames, { duration: dur, easing: flip ? 'cubic-bezier(.6,0,.3,1)' : 'cubic-bezier(.33,.08,.22,1)' });
+    el.style.zIndex = '6';
+    const done = () => { el.style.zIndex = ''; };
+    anim.onfinish = done; anim.oncancel = done;
+    const inner = el.firstElementChild as HTMLElement | null;
+    if (inner && !flip) {
+      const lift = 'drop-shadow(0 7px 5px rgba(0,0,0,.30))', flat = 'drop-shadow(0 0 0 rgba(0,0,0,0))';
+      inner.animate([
+        { transform: 'scale(1)', filter: flat },
+        { transform: 'scale(1.18)', filter: lift, offset: 0.42 },
+        { transform: 'scale(1.06)', filter: lift, offset: 0.82 },
+        { transform: 'scale(0.93, 1.05)', filter: flat, offset: 0.92 },
+        { transform: 'scale(1)', filter: flat },
+      ], { duration: dur + 90, easing: 'ease-out' });
+    }
+  } catch { /* ohne Web Animations: Figur springt direkt */ }
+  return dur;
+}
+
 const ARROW_COLORS: Record<string, string> = { green: '#2f9e62', red: '#e0563b', blue: '#3d7fd8', gold: '#e1a21a' };
 
 export function Board(props: BoardProps) {
   const {
     fen, orientation = 'w', interactive = false, movable = 'w', dests, onMove, onIllegal, isPromotion,
-    onSquareTap, lastMove, check, marks, arrows, stars, labels, coords = true, showDests = true,
+    onSquareTap, lastMove, check, mated, marks, arrows, stars, labels, coords = true, showDests = true,
     animate = true, resetKey, flash, preview, className = '', ariaLabel,
   } = props;
 
   const boardRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
-  const [pieces, setPieces] = useState<PieceEl[]>(() => parsePlacement(fen).map((p) => ({ id: idCounter++, ...p, fresh: false })));
-  const [noAnim, setNoAnim] = useState(true);
+  // Beim ersten Anzeigen fallen die Figuren nacheinander aufs Brett
+  const [pieces, setPieces] = useState<PieceEl[]>(() => {
+    const wave = motionAllowed(animate);
+    return parsePlacement(fen).map((p) => {
+      const { x, y } = sqXY(p.square, orientation);
+      return { id: idCounter++, ...p, fresh: wave, wave: wave ? (x + (7 - y)) * 16 : undefined };
+    });
+  });
+  const [gone, setGone] = useState<PieceEl[]>([]);
+  const [fx, setFx] = useState<Fx[]>([]);
   const lastReset = useRef(resetKey);
   const [selected, setSelected] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [promo, setPromo] = useState<{ from: string; to: string; color: Color } | null>(null);
   const drag = useRef<{ from: string; x0: number; y0: number; lx: number; ly: number; id: number; active: boolean; wasSel: boolean } | null>(null);
+  const els = useRef(new Map<number, HTMLDivElement>());
+  const prevPos = useRef(new Map<number, { x: number; y: number }>());
+  const prevOrientation = useRef(orientation);
+  const dropped = useRef<{ to: string; at: number } | null>(null);
+  const skipAnim = useRef(true);
 
-  // Stellung übernehmen (mit Animation, außer bei neuem resetKey)
+  const piecesRef = useRef(pieces);
+  piecesRef.current = pieces;
+
+  // Stellung übernehmen: Figuren gleiten, geschlagene Figuren verschwinden mit Effekt.
+  // Bei einer ganz neuen Stellung (resetKey) fallen die Figuren nacheinander aufs Brett.
+  const firstRun = useRef(true);
   useLayoutEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
     const placement = parsePlacement(fen);
+    const prev = piecesRef.current;
+    let fullReset = false;
     if (lastReset.current !== resetKey) {
       lastReset.current = resetKey;
-      setNoAnim(true);
-      setPieces(placement.map((p) => ({ id: idCounter++, ...p, fresh: true })));
+      const before = new Set(prev.map((p) => p.square + p.color + p.type));
+      const after = new Set(placement.map((p) => p.square + p.color + p.type));
+      let changed = 0;
+      for (const k of before) if (!after.has(k)) changed++;
+      for (const k of after) if (!before.has(k)) changed++;
+      fullReset = changed > 4;
+    }
+    if (fullReset) {
+      skipAnim.current = true;
+      const wave = motionAllowed(animate);
+      setPieces(placement.map((p) => {
+        const { x, y } = sqXY(p.square, orientation);
+        return { id: idCounter++, ...p, fresh: wave, wave: wave ? (x + (7 - y)) * 16 : undefined };
+      }));
+      setGone([]);
     } else {
-      setPieces((prev) => diffPieces(prev, placement));
+      const { pieces: next, gone: vanished } = diffPieces(prev, placement);
+      setPieces(next);
+      if (vanished.length && motionAllowed(animate)) {
+        // Geschlagene Figur fliegt erst weg, wenn der Schläger ankommt
+        const oldSq = new Map(prev.map((p) => [p.id, p.square]));
+        for (const v of vanished) {
+          const mover = next.find((n) => n.square === v.square && oldSq.has(n.id) && oldSq.get(n.id) !== n.square);
+          const dr = dropped.current;
+          if (mover) {
+            const a = sqXY(oldSq.get(mover.id)!, orientation), b = sqXY(v.square, orientation);
+            const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            v.kick = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+            v.delay = Math.round(moveDuration(len) * 0.78);
+          } else v.delay = 120;
+          if (dr && dr.to === v.square && Date.now() - dr.at < 1500) v.delay = 0;
+        }
+        setGone((g) => [...g, ...vanished]);
+        const ids = new Set(vanished.map((v) => v.id));
+        setTimeout(() => setGone((g) => g.filter((v) => !ids.has(v.id))), 900);
+      }
     }
     setSelected(null);
     setPromo(null);
-  }, [fen, resetKey]);
+  }, [fen, resetKey]); // eslint-disable-line
 
-  useEffect(() => {
-    if (!noAnim) return;
-    const t = requestAnimationFrame(() => requestAnimationFrame(() => setNoAnim(false)));
-    return () => cancelAnimationFrame(t);
-  }, [noAnim]);
+  // Nach dem Zeichnen: Bewegungen animieren
+  useLayoutEffect(() => {
+    const allowed = motionAllowed(animate) && !skipAnim.current;
+    const flip = prevOrientation.current !== orientation;
+    prevOrientation.current = orientation;
+    const newFx: Fx[] = [];
+    const seen = new Set<number>();
+    for (const p of pieces) {
+      seen.add(p.id);
+      const cur = sqXY(p.square, orientation);
+      const prev = prevPos.current.get(p.id);
+      prevPos.current.set(p.id, cur);
+      const el = els.current.get(p.id);
+      if (!allowed || !prev || !el || (prev.x === cur.x && prev.y === cur.y)) continue;
+      const dr = dropped.current;
+      if (!flip && dr && dr.to === p.square && Date.now() - dr.at < 1500) {
+        dropped.current = null;
+        try { (el.firstElementChild as HTMLElement | null)?.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(0.95, 1.05)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 230, easing: 'ease-out' }); } catch { /* egal */ }
+        const captured = gone.some((g) => g.square === p.square);
+        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: 0 });
+        continue;
+      }
+      const dur = animateMove(el, prev, cur, flip);
+      if (!flip) {
+        const captured = gone.some((g) => g.square === p.square);
+        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: Math.round(dur * 0.82) });
+      }
+    }
+    for (const id of [...prevPos.current.keys()]) if (!seen.has(id)) prevPos.current.delete(id);
+    skipAnim.current = false;
+    if (newFx.length) {
+      setFx((f) => [...f, ...newFx]);
+      const ids = new Set(newFx.map((x) => x.id));
+      setTimeout(() => setFx((f) => f.filter((x) => !ids.has(x.id))), 1200);
+    }
+  }, [pieces, orientation]); // eslint-disable-line
 
   const pieceAt = useMemo(() => {
     const m = new Map<string, PieceEl>();
@@ -130,7 +270,7 @@ export function Board(props: BoardProps) {
   }, [pieces]);
 
   const destsOf = useCallback((sq: string) => dests?.get(sq) ?? [], [dests]);
-  const canMove = (p?: PieceEl) => !!p && interactive && (movable === 'both' || p.color === movable) && destsOf(p.square).length >= 0;
+  const canMove = (p?: PieceEl) => !!p && interactive && (movable === 'both' || p.color === movable);
 
   const squareAt = (cx: number, cy: number): string | null => {
     const el = boardRef.current;
@@ -174,12 +314,16 @@ export function Board(props: BoardProps) {
     onSquareTap?.(sq);
   };
 
-  const moveGhost = (cx: number, cy: number) => {
-    const el = boardRef.current, g = ghostRef.current;
-    if (!el || !g) return;
-    const r = el.getBoundingClientRect();
+  const ghostPos = (cx: number, cy: number) => {
+    const r = boardRef.current!.getBoundingClientRect();
     const size = r.width / 8;
-    g.style.transform = `translate(${cx - r.left - size / 2}px, ${cy - r.top - size * 0.62}px) scale(1.18)`;
+    return { x: cx - r.left - size / 2, y: cy - r.top - size * 0.62, size };
+  };
+
+  const moveGhost = (cx: number, cy: number) => {
+    if (!boardRef.current || !ghostRef.current) return;
+    const g = ghostPos(cx, cy);
+    ghostRef.current.style.transform = `translate(${g.x}px, ${g.y}px)`;
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -196,6 +340,21 @@ export function Board(props: BoardProps) {
     setDragOver((o) => (o === over ? o : over));
   };
 
+  /** Ungültig abgelegt: Figur federt von der Abwurfstelle zurück */
+  const snapBack = (from: string, cx: number, cy: number) => {
+    const p = pieceAt.get(from);
+    const el = p ? els.current.get(p.id) : undefined;
+    if (!el || !boardRef.current || !motionAllowed(animate)) return;
+    const g = ghostPos(cx, cy);
+    const { x, y } = sqXY(from, orientation);
+    try {
+      el.animate([
+        { transform: `translate(${g.x}px, ${g.y}px)` },
+        { transform: `translate(${x * 100}%, ${y * 100}%)` },
+      ], { duration: 260, easing: 'cubic-bezier(.3,1.35,.5,1)' });
+    } catch { /* egal */ }
+  };
+
   const endDrag = (e: React.PointerEvent, cancel = false) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
@@ -204,11 +363,14 @@ export function Board(props: BoardProps) {
     if (d.active) {
       setDragFrom(null);
       setDragOver(null);
-      if (cancel) return;
+      if (cancel) { snapBack(d.from, e.clientX, e.clientY); return; }
       const sq = squareAt(e.clientX, e.clientY);
-      if (sq && sq !== d.from) {
-        if (destsOf(d.from).includes(sq)) finishMove(d.from, sq);
-        else { onIllegal?.(d.from, sq); }
+      if (sq && sq !== d.from && destsOf(d.from).includes(sq)) {
+        dropped.current = { to: sq, at: Date.now() };
+        finishMove(d.from, sq);
+      } else {
+        snapBack(d.from, e.clientX, e.clientY);
+        if (sq && sq !== d.from) onIllegal?.(d.from, sq);
       }
     } else if (d.wasSel) {
       setSelected(null);
@@ -217,7 +379,7 @@ export function Board(props: BoardProps) {
 
   useLayoutEffect(() => {
     if (dragFrom && drag.current) moveGhost(drag.current.lx, drag.current.ly);
-  }, [dragFrom]);
+  }, [dragFrom]); // eslint-disable-line
 
   // Felder in Anzeige-Reihenfolge
   const squares = useMemo(() => {
@@ -234,12 +396,33 @@ export function Board(props: BoardProps) {
   const selDests = shownSel ? destsOf(shownSel) : [];
   const starSet = useMemo(() => new Set(stars ?? []), [stars]);
   const dragPiece = dragFrom ? pieceAt.get(dragFrom) : undefined;
+  const fxBySq = useMemo(() => {
+    const m = new Map<string, Fx[]>();
+    for (const f of fx) { const a = m.get(f.square); if (a) a.push(f); else m.set(f.square, [f]); }
+    return m;
+  }, [fx]);
+
+  const pieceDiv = (p: PieceEl, extra: string, ref?: boolean) => {
+    const { x, y } = sqXY(p.square, orientation);
+    return (
+      <div key={(ref ? '' : 'g') + p.id}
+        ref={ref ? (el) => { if (el) els.current.set(p.id, el); else els.current.delete(p.id); } : undefined}
+        className={`piece ${extra}`}
+        style={{ transform: `translate(${x * 100}%, ${y * 100}%)` }}>
+        <i className="pi" style={{
+          backgroundImage: `url("${pieceUri(p.color, p.type)}")`,
+          animationDelay: p.wave !== undefined ? `${p.wave}ms` : p.delay !== undefined ? `${p.delay}ms` : undefined,
+          ...(p.kick ? { '--kx': `${Math.round(p.kick.x * 85)}%`, '--ky': `${Math.round(p.kick.y * 85 + 20)}%`, '--kr': `${p.kick.x < 0 ? -1 : 1}` } as React.CSSProperties : {}),
+        }} />
+      </div>
+    );
+  };
 
   return (
     <div className={`board-wrap ${className}`}>
       <div
         ref={boardRef}
-        className={`board ${noAnim || !animate ? 'no-anim' : ''} ${interactive ? 'is-interactive' : ''} ${onSquareTap && !interactive ? 'is-tappable' : ''}`}
+        className={`board ${interactive ? 'is-interactive' : ''} ${onSquareTap && !interactive ? 'is-tappable' : ''}`}
         role="grid"
         aria-label={ariaLabel ?? 'Schachbrett'}
         onPointerDown={onPointerDown}
@@ -264,8 +447,9 @@ export function Board(props: BoardProps) {
               {shownSel === sq && <div className="ov ov-sel" />}
               {mark && <div className={`ov ov-${mark}`} />}
               {dragOver === sq && dragFrom && <div className="ov ov-over" />}
-              {check === sq && <div className="ov ov-check" />}
+              {check === sq && <div className={`ov ov-check ${mated === sq ? 'is-mate' : ''}`} />}
               {flash && flash.square === sq && <div key={flash.n} className={`ov ov-flash-${flash.kind}`} />}
+              {fxBySq.get(sq)?.map((f) => <div key={f.id} className={`fx fx-${f.kind}`} style={{ animationDelay: `${f.delay}ms` }} />)}
               {starSet.has(sq) && <div className="star" aria-label="Stern"><svg viewBox="0 0 24 24"><path d="M12 2.6l2.8 6.1 6.6.7-4.9 4.5 1.4 6.5L12 17.1l-5.9 3.3 1.4-6.5L2.6 9.4l6.6-.7z" /></svg></div>}
               {isDest && <div className={occupied ? 'dest-cap' : 'dest'} />}
               {labels?.[sq] && <div className="sq-label">{labels[sq]}</div>}
@@ -275,15 +459,13 @@ export function Board(props: BoardProps) {
           );
         })}
 
-        {pieces.map((p) => {
-          const { x, y } = sqXY(p.square, orientation);
-          const hidden = dragFrom === p.square;
-          return (
-            <div key={p.id}
-              className={`piece ${p.fresh ? 'fresh' : ''} ${hidden ? 'dragging-src' : ''}`}
-              style={{ transform: `translate(${x * 100}%, ${y * 100}%)`, backgroundImage: `url("${pieceUri(p.color, p.type)}")` }} />
-          );
-        })}
+        {gone.map((p) => pieceDiv(p, 'leaving'))}
+        {pieces.map((p) => pieceDiv(p, [
+          p.fresh ? (p.wave !== undefined ? 'fresh-wave' : 'fresh-pop') : '',
+          dragFrom === p.square ? 'dragging-src' : '',
+          selected === p.square && !dragFrom ? 'lifted' : '',
+          mated === p.square ? 'fallen' : '',
+        ].join(' '), true))}
 
         {arrows && arrows.length > 0 && (
           <svg className="arrows" viewBox="0 0 800 800" aria-hidden="true">
@@ -301,13 +483,13 @@ export function Board(props: BoardProps) {
               const sx = x1 + ((x2 - x1) / len) * 22, sy = y1 + ((y2 - y1) / len) * 22;
               const ex = x2 - ((x2 - x1) / len) * 30, ey = y2 - ((y2 - y1) / len) * 30;
               const c = a.color ?? 'green';
-              return <line key={i} x1={sx} y1={sy} x2={ex} y2={ey} stroke={ARROW_COLORS[c]} strokeWidth="17" strokeLinecap="round" opacity="0.82" markerEnd={`url(#ah-${c})`} />;
+              return <line key={i} className="arrow-line" x1={sx} y1={sy} x2={ex} y2={ey} stroke={ARROW_COLORS[c]} strokeWidth="17" strokeLinecap="round" opacity="0.82" markerEnd={`url(#ah-${c})`} />;
             })}
           </svg>
         )}
 
         {dragPiece && (
-          <div ref={ghostRef} className="piece ghost" style={{ backgroundImage: `url("${pieceUri(dragPiece.color, dragPiece.type)}")` }} />
+          <div ref={ghostRef} className="piece ghost"><i className="pi" style={{ backgroundImage: `url("${pieceUri(dragPiece.color, dragPiece.type)}")` }} /></div>
         )}
 
         {promo && (

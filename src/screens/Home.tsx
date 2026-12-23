@@ -57,7 +57,7 @@ export function Home() {
     <div>
       {/* Kopfbereich: Vereinsgrün, das nächste Ziel und das Brett als Bild */}
       <section className="bg-brand text-brand-ink">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 lg:pt-10 lg:pb-12 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:items-center">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-6 lg:pt-10 lg:pb-12 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)] lg:items-center">
           <div className="order-1">
             <div className="flex flex-wrap gap-2 mb-4">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-[14px] font-semibold"><Icon name="spark" size={16} />{lvl.name}</span>
@@ -72,7 +72,7 @@ export function Home() {
             </p>
             <div className="hidden lg:flex">{cta}</div>
           </div>
-          <div className="order-2 mx-auto w-full max-w-[min(100%,300px)] lg:max-w-[min(100%,440px,calc(100svh_-_360px))] min-w-[220px]">
+          <div className="order-2 mx-auto w-full max-w-[min(100%,380px)] sm:max-w-[min(100%,440px)] lg:max-w-[min(100%,520px,calc(100svh_-_260px))] min-w-[220px]">
             <Board fen={preview.fen} coords={false} preview={preview.prev} dests={preview.dests} ariaLabel="Vorschau der nächsten Lektion" />
           </div>
           <div className="order-3 lg:hidden">{cta}</div>

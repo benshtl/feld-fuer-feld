@@ -487,7 +487,8 @@ function MoveStep({ step, api }: { step: Extract<Step, { t: 'move' }>; api: Step
   return (
     <Board fen={fen} interactive={!api.done && !busy} movable={new Chess(start).turnColor()} dests={dests} onMove={onMove} lastMove={last}
       arrows={api.done ? undefined : step.arrows} marks={step.marks} coords={api.coords} showDests={step.dots !== false && api.dests}
-      resetKey={rk} isPromotion={(f, t) => chess.isPromotion(f, t)} check={chess.checkSquare()} />
+      resetKey={rk} isPromotion={(f, t) => chess.isPromotion(f, t)} check={chess.checkSquare()}
+      mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} />
   );
 }
 
@@ -656,9 +657,9 @@ export function LessonScreen({ id }: { id: string }) {
         </div>
       </header>
 
-      <main className={cx('flex-1 w-full max-w-6xl mx-auto px-3 sm:px-5 py-4 grid gap-4', hasBoard && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-start')}>
+      <main className={cx('flex-1 w-full mx-auto px-3 sm:px-5 py-4 grid gap-4', hasBoard ? 'max-w-7xl lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:items-start' : 'max-w-6xl')}>
         {hasBoard && (
-          <div className="w-full mx-auto lesson-board" style={{ maxWidth: 'min(100%, max(280px, calc(100svh - 330px)), 640px)' }}>
+          <div className="bw bw-lesson bw-edge lesson-board">
             {board}
           </div>
         )}

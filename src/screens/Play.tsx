@@ -241,8 +241,15 @@ function GameView({ onNew }: { onNew: () => void }) {
       addXp(pp, xp);
     });
     patchGame({ recorded: true });
-    setShowResult(true);
-    if (res === 'win') { sound('win'); setConfetti((c) => c + 1); }
+    // Bei Matt erst den umkippenden König zeigen, dann das Ergebnis
+    const reveal = () => { setShowResult(true); if (res === 'win') { sound('win'); setConfetti((c) => c + 1); } };
+    const motion = p.settings.anim && !document.documentElement.classList.contains('no-motion')
+      && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (r.reason === 'matt' && motion) {
+      const t = setTimeout(reveal, 1400);
+      return () => clearTimeout(t);
+    }
+    reveal();
   }, [g.result]); // eslint-disable-line
 
   // Computer zieht
@@ -381,16 +388,16 @@ function GameView({ onNew }: { onNew: () => void }) {
     <Board fen={review ? review.fenBefore : chess.fen()} orientation={orient} interactive={!review && userTurn && !over && !thinking}
       movable={g.mode === 'zwei' ? turn : g.userColor} dests={dests} onMove={onMove}
       isPromotion={(f, t) => chess.isPromotion(f, t)} lastMove={review ? null : last ? [last.from, last.to] : null}
-      check={review ? null : chess.checkSquare()} marks={review ? undefined : marks} arrows={review ? reviewArrows : hintArrow ? [hintArrow] : undefined}
+      check={review ? null : chess.checkSquare()} mated={!review && status.reason === 'matt' ? chess.checkSquare() : null} marks={review ? undefined : marks} arrows={review ? reviewArrows : hintArrow ? [hintArrow] : undefined}
       coords={p.settings.coords} showDests={g.dests} resetKey={review ? 'r' + review.ply : 'live'} />
   );
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 pb-10 pt-3 lg:pt-8">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-10 lg:pb-4 pt-1 lg:pt-6">
       <Confetti run={confetti} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-start">
-        <div className="mx-auto w-full" style={{ maxWidth: 'min(100%, max(300px, calc(100svh - 270px)), 680px)' }}>
-          <div className="flex items-center gap-3 px-1 py-1.5 min-h-12">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-start">
+        <div className="bw bw-play bw-edge">
+          <div className="flex items-center gap-3 px-3 sm:px-1 py-1.5 min-h-12">
             <span className={cx('size-9 rounded-xl grid place-items-center shrink-0', !over && turn === topColor ? 'bg-brand text-brand-ink' : 'bg-surface-2 text-muted')}><Icon name={g.mode === 'computer' ? 'cpu' : 'users'} size={19} /></span>
             <div className="min-w-0 flex-1">
               <div className="font-semibold leading-tight truncate flex items-center gap-2">{oppName}
@@ -400,7 +407,7 @@ function GameView({ onNew }: { onNew: () => void }) {
             </div>
           </div>
           {boardEl}
-          <div className="flex items-center gap-3 px-1 py-1.5 min-h-12">
+          <div className="flex items-center gap-3 px-3 sm:px-1 py-1.5 min-h-12">
             <span className={cx('size-9 rounded-xl grid place-items-center shrink-0', !over && turn === orient ? 'bg-brand text-brand-ink' : 'bg-surface-2 text-muted')}><Icon name="users" size={19} /></span>
             <div className="min-w-0 flex-1">
               <div className="font-semibold leading-tight truncate">{userName}</div>

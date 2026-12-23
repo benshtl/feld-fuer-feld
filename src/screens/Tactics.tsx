@@ -131,11 +131,11 @@ function PuzzleView({ puzzle, onNext, onBack }: { puzzle: Puzzle; onNext: () => 
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 pb-10 pt-3 lg:pt-8">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:items-start">
-        <div className="mx-auto w-full" style={{ maxWidth: 'min(100%, max(300px, calc(100svh - 300px)), 660px)' }}>
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 pb-10 pt-3 lg:pt-8">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-start">
+        <div className="bw bw-tactics bw-edge">
           <Board fen={fen} orientation={turn} interactive={state === 'play'} movable={turn} dests={dests} onMove={onMove}
-            lastMove={last} check={chess.checkSquare()} coords={p.settings.coords} showDests={p.settings.dests} resetKey={rk}
+            lastMove={last} check={chess.checkSquare()} mated={chess.status().reason === 'matt' ? chess.checkSquare() : null} coords={p.settings.coords} showDests={p.settings.dests} resetKey={rk}
             isPromotion={(f, t) => chess.isPromotion(f, t)} />
         </div>
         <Card className="p-5">
