@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151230"/><stop offset="1" stop-color="#07070d"/></linearGradient>
+    <linearGradient id="k" x1="0" x2="1"><stop offset="0" stop-color="#3fb9c9"/><stop offset=".35" stop-color="#e9fdff"/><stop offset=".6" stop-color="#b8f4fb"/><stop offset="1" stop-color="#2a8fa0"/></linearGradient>
+    <filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g opacity=".55" stroke-width="3">
+    <path d="M40 420 L472 420 M20 455 L492 455 M0 494 L512 494" stroke="#b48cff"/>
+    <path d="M256 380 L256 512 M196 380 L150 512 M316 380 L362 512 M136 380 L44 512 M376 380 L468 512" stroke="#57e6f2"/>
+  </g>
+  <g filter="url(#g)">
+    <path d="M178 372 C182 316 204 286 238 258 C210 252 188 262 170 280 L146 254 C168 206 196 168 250 148 L262 118 L290 152 C340 172 362 232 352 300 C348 330 340 352 340 372 Z" fill="url(#k)" stroke="#9ff8ff" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="150" y="372" width="214" height="34" rx="12" fill="url(#k)" stroke="#9ff8ff" stroke-width="10"/>
+    <circle cx="232" cy="194" r="11" fill="#0b2a33"/>
+    <path d="M300 190 C318 230 318 276 300 322" fill="none" stroke="#ff72d6" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <text x="400" y="132" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="96" fill="#ff72d6" filter="url(#g)">3D</text>
+</svg>

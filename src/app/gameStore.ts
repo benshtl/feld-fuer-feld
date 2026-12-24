@@ -1,3 +1,4 @@
+import { KEY_SUFFIX } from '../variant';
 /* Laufende Partie – bleibt beim Wechsel der Ansicht erhalten und wird auf dem Gerät zwischengespeichert */
 import { useSyncExternalStore } from 'react';
 import type { Color } from '../chess/core';
@@ -19,7 +20,7 @@ export interface GameState {
   recorded?: boolean;
 }
 
-const KEY = 'feldfuerfeld-partie-v1';
+const KEY = 'feldfuerfeld-partie-v1' + KEY_SUFFIX;
 let game: GameState | null = load();
 const listeners = new Set<() => void>();
 

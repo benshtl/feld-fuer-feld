@@ -11,7 +11,20 @@ const WHITE_NEON: Style = { fill: '#eceefa', stroke: '#0b0b14', detail: '#43e6f5
 const BLACK_NEON: Style = { fill: '#1d1c2e', stroke: '#a9a6dc', detail: '#ff72d6', eye: '#ff72d6', accent: '#ff72d6' };
 const GLOW_DEFS = '<defs><filter id="n" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feGaussianBlur stdDeviation="1.3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>';
 
-export type PieceSet = 'klassisch' | 'neon';
+/* Hologramm (3D-Version): gläserne Figuren mit Zylinder-Schattierung und leuchtendem Rand */
+const WHITE_HOLO: Style = { fill: 'url(#hb)', stroke: '#9ff8ff', detail: '#ffffff', eye: '#0b2a33', accent: '#57e6f2' };
+const BLACK_HOLO: Style = { fill: 'url(#hb)', stroke: '#ff7ad9', detail: '#ffd2f3', eye: '#ffd2f3', accent: '#ff72d6' };
+function holoDefs(color: Color) {
+  const st = color === 'w'
+    ? [['0', '#3fb9c9'], ['.32', '#e9fdff'], ['.5', '#b8f4fb'], ['1', '#2a8fa0']]
+    : [['0', '#240a2a'], ['.32', '#8a2c86'], ['.5', '#4d1650'], ['1', '#1a0820']];
+  const glow = color === 'w' ? '#57e6f2' : '#ff72d6';
+  return `<defs><linearGradient id="hb" x1="0" x2="1" y1="0" y2="0">${st.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>` +
+    `<filter id="n" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feGaussianBlur stdDeviation="1.3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>` +
+    `<filter id="hg" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="a"/><feFlood flood-color="${glow}" flood-opacity=".75"/><feComposite in2="a" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+}
+
+export type PieceSet = 'klassisch' | 'neon' | 'holo';
 let currentSet: PieceSet = 'klassisch';
 /** Figurensatz wählen (Neon gehört zum Neon-Brett) */
 export function setPieceSet(set: PieceSet) { currentSet = set; }
@@ -99,6 +112,10 @@ function king(s: Style) {
 const DRAW: Record<PieceType, (s: Style) => string> = { p: pawn, r: rook, b: bishop, n: knight, q: queen, k: king };
 
 export function pieceSvg(color: Color, type: PieceType, set: PieceSet = currentSet): string {
+  if (set === 'holo') {
+    const s = color === 'w' ? WHITE_HOLO : BLACK_HOLO;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${holoDefs(color)}<g filter="url(#hg)">${DRAW[type](s)}</g></svg>`;
+  }
   const neon = set === 'neon';
   const s = color === 'w' ? (neon ? WHITE_NEON : WHITE_STYLE) : (neon ? BLACK_NEON : BLACK_STYLE);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${neon ? GLOW_DEFS : ''}${DRAW[type](s)}</svg>`;

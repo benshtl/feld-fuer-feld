@@ -1,3 +1,4 @@
+import { KEY_SUFFIX } from '../variant';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, START_FEN, type Color, type PieceType, type Move } from '../chess/core';
 import { Board, type Arrow, type MarkKind } from '../ui/Board';
@@ -113,13 +114,13 @@ function CapturedRow({ pieces, color, adv }: { pieces: PieceType[]; color: Color
 function Setup({ onStart, onShowLast, last }: { onStart: (g: GameState) => void; onShowLast?: () => void; last?: GameState | null }) {
   const p = useProfile();
   const [mode, setMode] = useState<'computer' | 'zwei'>('computer');
-  const [level, setLevel] = useState(() => { try { return +(localStorage.getItem('feldfuerfeld-stufe') || 1) || 1; } catch { return 1; } });
+  const [level, setLevel] = useState(() => { try { return +(localStorage.getItem('feldfuerfeld-stufe' + KEY_SUFFIX) || 1) || 1; } catch { return 1; } });
   const [color, setColor] = useState<'w' | 'b' | 'z'>('w');
   const [dests, setDests] = useState(p.settings.dests);
   const [threats, setThreats] = useState(p.settings.threats);
   const rulesDone = !!p.lessons['s2-09']?.done;
   const start = () => {
-    try { localStorage.setItem('feldfuerfeld-stufe', String(level)); } catch { /* egal */ }
+    try { localStorage.setItem('feldfuerfeld-stufe' + KEY_SUFFIX, String(level)); } catch { /* egal */ }
     const uc: Color = color === 'z' ? (Math.random() < 0.5 ? 'w' : 'b') : color;
     onStart({
       id: 'p' + Date.now().toString(36), mode, level, userColor: mode === 'zwei' ? 'w' : uc, startFen: START_FEN, moves: [],

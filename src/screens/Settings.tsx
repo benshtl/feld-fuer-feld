@@ -42,6 +42,25 @@ export function SettingsScreen() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pb-12">
       <PageHeader title="Einstellungen" />
       <div className="grid gap-4">
+        <Card className="p-5 sm:p-6 neon-3d-card">
+          <div className="flex items-center gap-2 mb-1">
+            <h2 className="text-[19px] font-bold">3D-Testversion</h2>
+            <span className="text-[12px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-accent-soft text-accent">Test</span>
+          </div>
+          <p className="text-[14px] text-muted mb-2">Diese Version ist getrennt von deiner normalen App. Fortschritt und Einstellungen hier wirken sich dort nicht aus.</p>
+          <div className="divide-y divide-line">
+            <Toggle id="s-3d" checked={s.view3d} onChange={(v) => set({ view3d: v })} label="3D-Ansicht" desc="Geneigtes Brett mit stehenden Hologramm-Figuren." />
+            <Toggle id="s-fx" checked={s.fx} onChange={(v) => set({ fx: v })} label="Epische Effekte" desc="Partikel, Schockwellen, Blitze und Kamerawackeln." />
+          </div>
+          {s.view3d && (
+            <label className="block pt-3">
+              <span className="flex justify-between font-semibold"><span>Kamerawinkel</span><span className="tnum text-muted">{s.tilt}°</span></span>
+              <input type="range" min={20} max={55} step={1} value={s.tilt} onChange={(e) => set({ tilt: +e.target.value })} className="w-full mt-2 accent-[var(--accent)]" aria-label="Kamerawinkel in Grad" />
+              <span className="flex justify-between text-[13px] text-muted"><span>flach</span><span>steil</span></span>
+            </label>
+          )}
+        </Card>
+
         <Card className="p-4 sm:p-5">
           <h2 className="text-[19px] font-bold mb-3">Darstellung</h2>
           <div className="font-semibold mb-2 text-[15px]">Farbschema</div>

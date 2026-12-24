@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Color, PieceType } from '../chess/core';
+import { createPortal } from 'react-dom';
 import { pieceUri, PIECE_NAMES } from './pieces';
+import { is3d, fxOn, burst, ring, bolts, trail, shake, flash as fxFlash, squareCenter, NEON } from './fx3d';
 
 export type MarkKind = 'sel' | 'good' | 'bad' | 'hint' | 'zone' | 'target' | 'picked' | 'found' | 'last';
 export interface Arrow { from: string; to: string; color?: 'green' | 'red' | 'blue' | 'gold' }
@@ -37,7 +39,7 @@ const FILES = 'abcdefgh';
 let idCounter = 1;
 
 interface PieceEl { id: number; square: string; type: PieceType; color: Color; fresh?: boolean; wave?: number; delay?: number; kick?: { x: number; y: number } }
-interface Fx { id: number; square: string; kind: 'land' | 'capture'; delay: number }
+interface Fx { id: number; square: string; kind: 'land' | 'capture'; delay: number; color?: Color }
 
 function parsePlacement(fen: string): { square: string; type: PieceType; color: Color }[] {
   const rows = fen.split(' ')[0].split('/');
@@ -99,9 +101,12 @@ function motionAllowed(animate: boolean) {
 /** Figur gleitet in einem Bogen zum Ziel, hebt sich dabei an und federt beim Aufsetzen */
 function moveDuration(d: number) { return Math.round(Math.min(430, 200 + d * 30)); }
 
-function animateMove(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, flip: boolean): number {
+function animateMove(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }, flip: boolean, color: Color = 'w'): number {
   const d = Math.hypot(to.x - from.x, to.y - from.y);
-  const dur = flip ? 560 : moveDuration(d);
+  const three = is3d();
+  const dur = flip ? 560 : three ? Math.round(moveDuration(d) * 1.25) : moveDuration(d);
+  const sqPx = el.offsetWidth || 40;
+  const zArc = sqPx * (0.55 + Math.min(d, 6) * 0.16);
   const arc = Math.min(42, 12 + d * 6);
   const frames: Keyframe[] = [];
   const N = flip ? 18 : 12;
@@ -115,16 +120,18 @@ function animateMove(el: HTMLElement, from: { x: number; y: number }, to: { x: n
       y = (3.5 + rx * Math.sin(a) + ry * Math.cos(a)) * 100;
     } else {
       x = (from.x + (to.x - from.x) * t) * 100;
-      y = (from.y + (to.y - from.y) * t) * 100 - arc * 4 * t * (1 - t);
+      y = (from.y + (to.y - from.y) * t) * 100 - (three ? 0 : arc * 4 * t * (1 - t));
     }
-    frames.push({ transform: `translate(${x}%, ${y}%)` });
+    // In 3D springt die Figur nach oben aus dem Brett heraus
+    frames.push({ transform: three ? `translate3d(${x}%, ${y}%, ${flip ? 0 : (zArc * 4 * t * (1 - t)).toFixed(1)}px)` : `translate(${x}%, ${y}%)` });
   }
   try {
     const anim = el.animate(frames, { duration: dur, easing: flip ? 'cubic-bezier(.6,0,.3,1)' : 'cubic-bezier(.33,.08,.22,1)' });
     el.style.zIndex = '6';
     const done = () => { el.style.zIndex = ''; };
     anim.onfinish = done; anim.oncancel = done;
-    const inner = el.firstElementChild as HTMLElement | null;
+    const inner = el.querySelector('.pi') as HTMLElement | null;
+    if (three && !flip && fxOn()) trail(inner ?? el, dur, color === 'w' ? NEON.cyan : NEON.pink);
     if (inner && !flip) {
       const lift = 'drop-shadow(0 7px 5px rgba(0,0,0,.30))', flat = 'drop-shadow(0 0 0 rgba(0,0,0,0))';
       inner.animate([
@@ -149,7 +156,9 @@ export function Board(props: BoardProps) {
   } = props;
 
   const boardRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
+  const three = is3d();
   // Beim ersten Anzeigen fallen die Figuren nacheinander aufs Brett
   const [pieces, setPieces] = useState<PieceEl[]>(() => {
     const wave = motionAllowed(animate);
@@ -243,25 +252,99 @@ export function Board(props: BoardProps) {
       const dr = dropped.current;
       if (!flip && dr && dr.to === p.square && Date.now() - dr.at < 1500) {
         dropped.current = null;
-        try { (el.firstElementChild as HTMLElement | null)?.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(0.95, 1.05)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 230, easing: 'ease-out' }); } catch { /* egal */ }
+        try { (el.querySelector('.pi') as HTMLElement | null)?.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(0.95, 1.05)', offset: 0.6 }, { transform: 'scale(1)' }], { duration: 230, easing: 'ease-out' }); } catch { /* egal */ }
         const captured = gone.some((g) => g.square === p.square);
-        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: 0 });
+        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: 0, color: p.color });
         continue;
       }
-      const dur = animateMove(el, prev, cur, flip);
+      const dur = animateMove(el, prev, cur, flip, p.color);
       if (!flip) {
         const captured = gone.some((g) => g.square === p.square);
-        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: Math.round(dur * 0.82) });
+        newFx.push({ id: idCounter++, square: p.square, kind: captured ? 'capture' : 'land', delay: Math.round(dur * 0.82), color: p.color });
       }
     }
     for (const id of [...prevPos.current.keys()]) if (!seen.has(id)) prevPos.current.delete(id);
+    // Umwandlung: neue Figur erscheint mit Lichtwirbel
+    if (allowed && is3d() && fxOn()) for (const p of pieces) if (p.fresh && p.wave === undefined) {
+      setTimeout(() => {
+        const c = squareCenter(boardRef.current, p.square);
+        if (!c) return;
+        burst(c.x, c.y - c.size * 0.3, { n: 50, colors: [NEON.violet, NEON.cyan, NEON.pink, NEON.white], speed: c.size * 5, size: c.size * 0.2, gravity: -60, up: c.size * 2.5, life: 1.1 });
+        ring(c.x, c.y, NEON.violet, c.size * 2.6, 0.8, 5);
+        fxFlash(NEON.violet, 0.3, 500);
+      }, 120);
+    }
     skipAnim.current = false;
+    if (newFx.length && is3d() && fxOn()) {
+      // Epische Effekte beim Aufsetzen und Schlagen
+      for (const f of newFx) {
+        setTimeout(() => {
+          const c = squareCenter(boardRef.current, f.square);
+          if (!c) return;
+          const col = f.color === 'b' ? NEON.pink : NEON.cyan;
+          if (f.kind === 'capture') {
+            burst(c.x, c.y, { n: 46, colors: [NEON.pink, NEON.cyan, NEON.white, NEON.violet], speed: c.size * 6.5, size: c.size * 0.2, up: c.size * 2 });
+            ring(c.x, c.y, NEON.white, c.size * 2.2, 0.55, 6);
+            ring(c.x, c.y, col, c.size * 3.4, 0.8, 4);
+            shake(stageRef.current, Math.max(5, c.size * 0.16), 420);
+            fxFlash(col, 0.22, 380);
+          } else {
+            burst(c.x, c.y, { n: 12, colors: [col, NEON.white], speed: c.size * 3.2, size: c.size * 0.14, up: c.size, sparks: 6 });
+            ring(c.x, c.y, col, c.size * 1.3, 0.45, 3);
+          }
+        }, f.delay);
+      }
+    }
     if (newFx.length) {
       setFx((f) => [...f, ...newFx]);
       const ids = new Set(newFx.map((x) => x.id));
       setTimeout(() => setFx((f) => f.filter((x) => !ids.has(x.id))), 1200);
     }
   }, [pieces, orientation]); // eslint-disable-line
+
+  // Schach: Blitze um den König · Matt: große Explosion und Kamerafahrt
+  const prevCheck = useRef<string | null | undefined>(check);
+  useEffect(() => {
+    const was = prevCheck.current;
+    prevCheck.current = check;
+    if (!check || check === was || !is3d() || !fxOn()) return;
+    const t = setTimeout(() => {
+      const c = squareCenter(boardRef.current, check);
+      if (!c) return;
+      bolts(c.x, c.y - c.size * 0.3, NEON.red, c.size * 1.2, 7);
+      ring(c.x, c.y, NEON.red, c.size * 2, 0.6, 4);
+      shake(stageRef.current, 4, 300);
+    }, 260);
+    return () => clearTimeout(t);
+  }, [check]);
+  useEffect(() => {
+    if (!mated || !is3d() || !fxOn()) return;
+    const t = setTimeout(() => {
+      const c = squareCenter(boardRef.current, mated);
+      if (!c) return;
+      burst(c.x, c.y - c.size * 0.3, { n: 120, colors: [NEON.pink, NEON.cyan, NEON.violet, NEON.white], speed: c.size * 9, size: c.size * 0.24, up: c.size * 3, life: 1.3 });
+      ring(c.x, c.y, NEON.white, c.size * 3, 0.7, 7);
+      ring(c.x, c.y, NEON.pink, c.size * 5, 1.1, 5);
+      ring(c.x, c.y, NEON.cyan, c.size * 7, 1.4, 3);
+      bolts(c.x, c.y - c.size * 0.3, NEON.pink, c.size * 2, 10);
+      fxFlash(NEON.pink, 0.45, 700);
+      shake(stageRef.current, 12, 700);
+      stageRef.current?.classList.remove('mate-cam'); void stageRef.current?.offsetWidth; stageRef.current?.classList.add('mate-cam');
+    }, 520);
+    return () => clearTimeout(t);
+  }, [mated]);
+  // Feldgröße als CSS-Variable (für Höhen in 3D)
+  useLayoutEffect(() => {
+    const el = boardRef.current;
+    if (!el || !three || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      el.style.setProperty('--sqz', `${el.clientWidth / 8}px`);
+      // Perspektive wächst mit dem Brett – so sieht es auf Handy und Monitor gleich aus
+      if (stageRef.current) stageRef.current.style.perspective = `${Math.round(el.clientWidth * 2.3)}px`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [three]);
 
   const pieceAt = useMemo(() => {
     const m = new Map<string, PieceEl>();
@@ -275,6 +358,21 @@ export function Board(props: BoardProps) {
   const squareAt = (cx: number, cy: number): string | null => {
     const el = boardRef.current;
     if (!el) return null;
+    if (is3d()) {
+      // Das geneigte Brett: der Browser weiß am besten, was unter dem Finger liegt.
+      // Getroffene Figur zählt zuerst – außer, darunter liegt ein erlaubtes Zielfeld der gewählten Figur.
+      let piece: string | null = null, floor: string | null = null;
+      for (const hit of document.elementsFromPoint(cx, cy)) {
+        if (!el.contains(hit)) continue;
+        const pc = (hit as HTMLElement).closest?.('.piece[data-sq]') as HTMLElement | null;
+        if (pc && !piece) piece = pc.dataset.sq ?? null;
+        if ((hit as HTMLElement).classList?.contains('sq') && !floor) floor = (hit as HTMLElement).dataset.sq ?? null;
+        if (!floor) { const q = (hit as HTMLElement).closest?.('.sq') as HTMLElement | null; if (q) floor = q.dataset.sq ?? null; }
+      }
+      const from = drag.current?.from ?? selected;
+      if (from && floor && floor !== from && destsOf(from).includes(floor)) return floor;
+      return piece ?? floor;
+    }
     const r = el.getBoundingClientRect();
     const x = (cx - r.left) / r.width, y = (cy - r.top) / r.height;
     if (x < 0 || x >= 1 || y < 0 || y >= 1) return null;
@@ -300,6 +398,10 @@ export function Board(props: BoardProps) {
     if (p && canMove(p)) {
       const wasSel = selected === sq;
       setSelected(sq);
+      if (!wasSel && is3d() && fxOn()) {
+        const c = squareCenter(boardRef.current, sq);
+        if (c) burst(c.x, c.y - c.size * 0.4, { n: 8, colors: [p.color === 'w' ? NEON.cyan : NEON.pink, NEON.white], speed: c.size * 1.6, size: c.size * 0.12, gravity: -120, up: c.size * 1.5, sparks: 0, life: 0.7 });
+      }
       drag.current = { from: sq, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, id: e.pointerId, active: false, wasSel };
       try { boardRef.current?.setPointerCapture(e.pointerId); } catch { /* egal */ }
       e.preventDefault();
@@ -322,6 +424,12 @@ export function Board(props: BoardProps) {
 
   const moveGhost = (cx: number, cy: number) => {
     if (!boardRef.current || !ghostRef.current) return;
+    if (is3d()) {
+      const size = boardRef.current.getBoundingClientRect().width / 8 * 1.35;
+      ghostRef.current.style.width = ghostRef.current.style.height = `${size}px`;
+      ghostRef.current.style.transform = `translate(${cx - size / 2}px, ${cy - size * 0.98}px)`;
+      return;
+    }
     const g = ghostPos(cx, cy);
     ghostRef.current.style.transform = `translate(${g.x}px, ${g.y}px)`;
   };
@@ -345,8 +453,18 @@ export function Board(props: BoardProps) {
     const p = pieceAt.get(from);
     const el = p ? els.current.get(p.id) : undefined;
     if (!el || !boardRef.current || !motionAllowed(animate)) return;
-    const g = ghostPos(cx, cy);
     const { x, y } = sqXY(from, orientation);
+    if (is3d()) {
+      // in 3D: Figur fällt aus der Höhe zurück auf ihr Feld
+      try {
+        el.animate([
+          { transform: `translate3d(${x * 100}%, ${y * 100}%, ${el.offsetWidth * 1.2}px)` },
+          { transform: `translate3d(${x * 100}%, ${y * 100}%, 0px)` },
+        ], { duration: 320, easing: 'cubic-bezier(.3,1.5,.5,1)' });
+      } catch { /* egal */ }
+      return;
+    }
+    const g = ghostPos(cx, cy);
     try {
       el.animate([
         { transform: `translate(${g.x}px, ${g.y}px)` },
@@ -407,19 +525,25 @@ export function Board(props: BoardProps) {
     return (
       <div key={(ref ? '' : 'g') + p.id}
         ref={ref ? (el) => { if (el) els.current.set(p.id, el); else els.current.delete(p.id); } : undefined}
-        className={`piece ${extra}`}
-        style={{ transform: `translate(${x * 100}%, ${y * 100}%)` }}>
-        <i className="pi" style={{
-          backgroundImage: `url("${pieceUri(p.color, p.type)}")`,
-          animationDelay: p.wave !== undefined ? `${p.wave}ms` : p.delay !== undefined ? `${p.delay}ms` : undefined,
-          ...(p.kick ? { '--kx': `${Math.round(p.kick.x * 85)}%`, '--ky': `${Math.round(p.kick.y * 85 + 20)}%`, '--kr': `${p.kick.x < 0 ? -1 : 1}` } as React.CSSProperties : {}),
-        }} />
+        className={`piece pc-${p.color} ${extra}`}
+        data-sq={ref && three ? p.square : undefined}
+        style={{ transform: three ? `translate3d(${x * 100}%, ${y * 100}%, 0px)` : `translate(${x * 100}%, ${y * 100}%)` }}>
+        <i className="pb">
+          <i className="pi" style={{
+            backgroundImage: `url("${pieceUri(p.color, p.type)}")`,
+            animationDelay: p.wave !== undefined ? `${p.wave}ms` : p.delay !== undefined ? `${p.delay}ms` : undefined,
+            ...(p.kick ? { '--kx': `${Math.round(p.kick.x * 85)}%`, '--ky': `${Math.round(p.kick.y * 85 + 20)}%`, '--kr': `${p.kick.x < 0 ? -1 : 1}` } as React.CSSProperties : {}),
+          }} />
+          {three && ref && <i className="hit" />}
+        </i>
       </div>
     );
   };
 
   return (
     <div className={`board-wrap ${className}`}>
+      <div className="board-stage" ref={stageRef}>
+      {three && <div className="floor" aria-hidden="true" />}
       <div
         ref={boardRef}
         className={`board ${interactive ? 'is-interactive' : ''} ${onSquareTap && !interactive ? 'is-tappable' : ''}`}
@@ -441,7 +565,7 @@ export function Board(props: BoardProps) {
           const occupied = pieceAt.has(sq);
           const p = pieceAt.get(sq);
           return (
-            <div key={sq} className={`sq ${dark ? 'dark' : 'light'}`} role="gridcell"
+            <div key={sq} className={`sq ${dark ? 'dark' : 'light'}`} role="gridcell" data-sq={sq}
               aria-label={`${sq}${p ? ', ' + (p.color === 'w' ? 'weißer' : 'schwarzer') + ' ' + PIECE_NAMES[p.type] : ''}`}>
               {isLast && <div className="ov ov-last" />}
               {shownSel === sq && <div className="ov ov-sel" />}
@@ -488,8 +612,17 @@ export function Board(props: BoardProps) {
           </svg>
         )}
 
-        {dragPiece && (
+        {dragPiece && !three && (
           <div ref={ghostRef} className="piece ghost"><i className="pi" style={{ backgroundImage: `url("${pieceUri(dragPiece.color, dragPiece.type)}")` }} /></div>
+        )}
+        {three && <div className="rim" aria-hidden="true" />}
+        {three && <div className="sweep" aria-hidden="true" />}
+      </div>
+      </div>
+
+        {dragPiece && three && createPortal(
+          <div ref={ghostRef} className={`ghost3d pc-${dragPiece.color}`}><i className="pi" style={{ backgroundImage: `url("${pieceUri(dragPiece.color, dragPiece.type)}")` }} /></div>,
+          document.body,
         )}
 
         {promo && (
@@ -508,7 +641,6 @@ export function Board(props: BoardProps) {
             </div>
           </div>
         )}
-      </div>
     </div>
   );
 }

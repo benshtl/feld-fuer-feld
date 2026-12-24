@@ -7,21 +7,29 @@ let fails = 0;
 const ok = (name: string, cond: boolean, info = '') => { if (!cond) fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${info ? ' – ' + info : ''}`); };
 
 async function boardBox(page: Page) { return (await page.locator('.board').first().boundingBox())!; }
-async function xy(page: Page, sq: string, orient: 'w' | 'b' = 'w') {
-  const b = await boardBox(page);
-  let f = sq.charCodeAt(0) - 97, r = sq.charCodeAt(1) - 49;
-  if (orient === 'b') { f = 7 - f; r = 7 - r; }
-  return { x: b.x + (f + 0.5) * b.width / 8, y: b.y + (7 - r + 0.5) * b.height / 8 };
+/** Bildschirmpunkt eines Felds – funktioniert auf dem flachen und dem geneigten 3D-Brett.
+    Steht dort eine Figur, wird ihr oberer Teil angetippt (wie ein Mensch es auf dem 3D-Brett tut). */
+async function sqPoint(page: Page, sq: string, aim: 'piece' | 'floor' = 'piece') {
+  // erst warten, bis keine Figur mehr durch die Luft fliegt
+  await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && ((a.effect as KeyframeEffect | null)?.target as Element | null)?.classList?.contains('piece')), null, { timeout: 2000 }).catch(() => {});
+  const hit = page.locator(`.board .piece[data-sq="${sq}"] .hit`).first();
+  if (aim === 'piece' && await hit.count()) {
+    const b = (await hit.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height * 0.3 };
+  }
+  const b = (await page.locator(`.board [role="gridcell"][data-sq="${sq}"]`).first().boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
+async function xy(page: Page, sq: string, _orient: 'w' | 'b' = 'w', aim: 'piece' | 'floor' = 'piece') { return sqPoint(page, sq, aim); }
 async function click(page: Page, sq: string, o: 'w' | 'b' = 'w') { const p = await xy(page, sq, o); await page.mouse.click(p.x, p.y); await page.waitForTimeout(80); }
 async function drag(page: Page, a: string, b: string, o: 'w' | 'b' = 'w') {
-  const p = await xy(page, a, o), q = await xy(page, b, o);
+  const p = await xy(page, a, o), q = await xy(page, b, o, 'floor');
   await page.mouse.move(p.x, p.y); await page.mouse.down();
   await page.mouse.move(q.x, q.y, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(120);
 }
 async function mv(page: Page, uci: string, o: 'w' | 'b' = 'w', useDrag = false) {
   if (useDrag) await drag(page, uci.slice(0, 2), uci.slice(2, 4), o);
-  else { await click(page, uci.slice(0, 2), o); await click(page, uci.slice(2, 4), o); }
+  else { await click(page, uci.slice(0, 2), o); const q = await xy(page, uci.slice(2, 4), o, 'floor'); await page.mouse.click(q.x, q.y); await page.waitForTimeout(80); }
 }
 /** Figur auf einem Feld laut ARIA-Beschriftung */
 async function pieceOn(page: Page, sq: string) {
@@ -59,7 +67,7 @@ async function run() {
   ok('Illegaler Zug verhindert', (await pieceOn(page, 'h1')).includes('Turm') && (await pieceOn(page, 'h5')) === '');
   await page.getByRole('button', { name: 'Brett drehen' }).click();
   await page.waitForTimeout(250);
-  const b1 = await xy(page, 'h8', 'b');
+  const b1 = await xy(page, 'h8', 'b', 'floor');
   ok('Brett gedreht (h8 unten links)', b1.y > (await boardBox(page)).y + (await boardBox(page)).height * 0.8 && b1.x < (await boardBox(page)).x + 60);
   await page.screenshot({ path: '/home/claude/shots/spielen-zweit.png' });
 

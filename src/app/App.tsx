@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useRoute, navigate } from './router';
 import { useProfile, onXp, applyThemeChoice } from './store';
 import { setPieceSet } from '../ui/pieces';
+import { setFx3d } from '../ui/fx3d';
+import { FX3D } from '../variant';
 import { Icon } from '../ui/icons';
 import { cx } from '../ui/kit';
 import { Home } from '../screens/Home';
@@ -27,8 +29,15 @@ const NAV = [
 function useTheme() {
   const p = useProfile();
   const { theme, board, anim } = p.settings;
-  // Figurensatz vor dem Zeichnen der Bildschirme festlegen
-  setPieceSet(board === 'neon' ? 'neon' : 'klassisch');
+  // Figurensatz und 3D-Modus vor dem Zeichnen der Bildschirme festlegen
+  const view3d = FX3D && p.settings.view3d;
+  setPieceSet(view3d ? 'holo' : board === 'neon' ? 'neon' : 'klassisch');
+  setFx3d({ view3d, fx: view3d && p.settings.fx });
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('fx3d', view3d);
+    root.style.setProperty('--tilt', `${p.settings.tilt ?? 38}deg`);
+  }, [view3d, p.settings.tilt]);
   useEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -82,7 +91,7 @@ function Logo({ light = false }: { light?: boolean }) {
         <rect x="14" y="5" width="9" height="9" rx="1.5" fill={light ? '#17463a' : '#7a9b82'} opacity={light ? 0.35 : 1} />
         <rect x="5" y="14" width="9" height="9" rx="1.5" fill={light ? '#17463a' : '#7a9b82'} opacity={light ? 0.35 : 1} />
       </svg>
-      Feld für Feld
+      Feld für Feld{FX3D && <span className="ml-1.5 text-[12px] font-extrabold px-1.5 py-0.5 rounded-md bg-accent text-[#05222a] align-middle">3D</span>}
     </span>
   );
 }

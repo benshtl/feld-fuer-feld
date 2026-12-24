@@ -13,20 +13,27 @@ const FROM = process.env.FROM || '';
 const URL = process.env.URL || 'http://localhost:8765/index.html';
 const errors: string[] = [];
 
-async function squareXY(page: Page, sq: string, orientation: 'w' | 'b' = 'w') {
-  const box = await page.locator('.board').first().boundingBox();
-  if (!box) throw new Error('kein Brett');
-  let f = sq.charCodeAt(0) - 97, r = sq.charCodeAt(1) - 49;
-  if (orientation === 'b') { f = 7 - f; r = 7 - r; }
-  return { x: box.x + (f + 0.5) * (box.width / 8), y: box.y + (7 - r + 0.5) * (box.height / 8) };
+/** Bildschirmpunkt eines Felds – funktioniert auf dem flachen und dem geneigten 3D-Brett.
+    Steht dort eine Figur, wird ihr oberer Teil angetippt (wie ein Mensch es auf dem 3D-Brett tut). */
+async function sqPoint(page: Page, sq: string, aim: 'piece' | 'floor' = 'piece') {
+  // erst warten, bis keine Figur mehr durch die Luft fliegt
+  await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && ((a.effect as KeyframeEffect | null)?.target as Element | null)?.classList?.contains('piece')), null, { timeout: 2000 }).catch(() => {});
+  const hit = page.locator(`.board .piece[data-sq="${sq}"] .hit`).first();
+  if (aim === 'piece' && await hit.count()) {
+    const b = (await hit.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height * 0.3 };
+  }
+  const b = (await page.locator(`.board [role="gridcell"][data-sq="${sq}"]`).first().boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
+async function squareXY(page: Page, sq: string, _orientation: 'w' | 'b' = 'w', aim: 'piece' | 'floor' = 'piece') { return sqPoint(page, sq, aim); }
 async function tap(page: Page, sq: string) {
   const { x, y } = await squareXY(page, sq, orient);
   await page.mouse.click(x, y);
   await page.waitForTimeout(90);
 }
 async function dragMove(page: Page, from: string, to: string) {
-  const a = await squareXY(page, from, orient), b = await squareXY(page, to, orient);
+  const a = await squareXY(page, from, orient), b = await squareXY(page, to, orient, 'floor');
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
@@ -37,7 +44,7 @@ async function dragMove(page: Page, from: string, to: string) {
 let useDrag = false;
 async function move(page: Page, uci: string) {
   if (useDrag) await dragMove(page, uci.slice(0, 2), uci.slice(2, 4));
-  else { await tap(page, uci.slice(0, 2)); await tap(page, uci.slice(2, 4)); }
+  else { await tap(page, uci.slice(0, 2)); const q = await squareXY(page, uci.slice(2, 4), orient, 'floor'); await page.mouse.click(q.x, q.y); await page.waitForTimeout(120); }
   useDrag = !useDrag; // abwechselnd tippen und ziehen
   if (uci.length === 5) {
     const names: Record<string, string> = { q: 'Dame', r: 'Turm', b: 'Läufer', n: 'Springer' };
@@ -237,7 +244,7 @@ async function run() {
     console.log(`OK   ${lesson.id} ${lesson.title} → „${title}“, ${stars}`);
     if (lesson.id === 's1-05' || lesson.id === 's1-12') await page.screenshot({ path: `/home/claude/shots/summary-${lesson.id}.png` });
   }
-  const prof = await page.evaluate(() => JSON.parse(localStorage.getItem('feldfuerfeld-profil-v1') || '{}'));
+  const prof = await page.evaluate(() => JSON.parse(localStorage.getItem('feldfuerfeld-profil-v1-3d') || '{}'));
   const done = Object.values(prof.lessons || {}).filter((l: any) => l.done).length;
   const stars3 = Object.values(prof.lessons || {}).filter((l: any) => l.stars === 3).length;
   console.log(`Profil gespeichert: ${done} Lektionen erledigt, ${stars3} mit 3 Sternen, ${prof.xp} XP`);

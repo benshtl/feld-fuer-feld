@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { getCapability } from './claude';
 
+import { FX3D, KEY_SUFFIX } from '../variant';
 export type ThemePref = 'system' | 'hell' | 'dunkel' | 'neon';
 export type BoardTheme = 'turnier' | 'holz' | 'schiefer' | 'neon';
 /** Farbschema wählen: Neon bringt sein eigenes Brett mit; beim Verlassen kommt das Turnierbrett zurück */
@@ -21,6 +22,8 @@ export interface GameRecord {
 }
 export interface Settings {
   theme: ThemePref; board: BoardTheme; sound: boolean; coords: boolean; dests: boolean; anim: boolean; threats: boolean;
+  /** nur 3D-Testversion: 3D-Ansicht, epische Effekte, Kamerawinkel in Grad */
+  view3d: boolean; fx: boolean; tilt: number;
 }
 export interface Profile {
   v: 1;
@@ -47,7 +50,9 @@ export function defaultProfile(): Profile {
     v: 1, createdAt: now, updatedAt: 0, xp: 0, lessons: {}, topics: {}, answers: { r: 0, w: 0 },
     games: { played: 0, won: 0, lost: 0, drawn: 0 }, byLevel: {}, gameLog: [],
     puzzles: { solved: 0, failed: 0, seen: {} }, mistakes: {}, activity: {}, goalXp: 50, coordBest: 0,
-    settings: { theme: 'system', board: 'turnier', sound: true, coords: true, dests: true, anim: true, threats: true },
+    settings: FX3D
+      ? { theme: 'neon', board: 'neon', sound: true, coords: true, dests: true, anim: true, threats: true, view3d: true, fx: true, tilt: 38 }
+      : { theme: 'system', board: 'turnier', sound: true, coords: true, dests: true, anim: true, threats: true, view3d: false, fx: false, tilt: 38 },
   };
 }
 
@@ -81,13 +86,21 @@ export function streak(p: Profile): number {
 }
 
 /* ---------- Zustand ---------- */
-const LS_KEY = 'feldfuerfeld-profil-v1';
+const MAIN_KEY = 'feldfuerfeld-profil-v1';
+const LS_KEY = MAIN_KEY + KEY_SUFFIX;
 function loadLocal(): Profile | null {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw);
-    return normalize(p);
+    if (raw) return normalize(JSON.parse(raw));
+    if (FX3D) {
+      // Erster Start der 3D-Testversion: Fortschritt der normalen App übernehmen (nur lesen, nie dorthin schreiben)
+      const main = localStorage.getItem(MAIN_KEY);
+      if (!main) return null;
+      const p = normalize(JSON.parse(main));
+      p.settings = { ...p.settings, theme: 'neon', board: 'neon', view3d: true, fx: true, tilt: 38 };
+      return p;
+    }
+    return null;
   } catch { return null; }
 }
 function normalize(p: Partial<Profile>): Profile {
