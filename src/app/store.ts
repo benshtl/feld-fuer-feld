@@ -3,8 +3,15 @@
 import { useSyncExternalStore } from 'react';
 import { getCapability } from './claude';
 
-export type ThemePref = 'system' | 'hell' | 'dunkel';
-export type BoardTheme = 'turnier' | 'holz' | 'schiefer';
+export type ThemePref = 'system' | 'hell' | 'dunkel' | 'neon';
+export type BoardTheme = 'turnier' | 'holz' | 'schiefer' | 'neon';
+/** Farbschema wählen: Neon bringt sein eigenes Brett mit; beim Verlassen kommt das Turnierbrett zurück */
+export function applyThemeChoice(st: { theme: ThemePref; board: BoardTheme }, theme: ThemePref) {
+  const wasNeon = st.theme === 'neon';
+  st.theme = theme;
+  if (theme === 'neon') st.board = 'neon';
+  else if (wasNeon && st.board === 'neon') st.board = 'turnier';
+}
 
 export interface LessonProgress { done: boolean; stars: number; runs: number; lastAt: number; firstTry: number; graded: number }
 export interface GameRecord {

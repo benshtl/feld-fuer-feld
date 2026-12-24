@@ -3,14 +3,29 @@
  */
 import type { Color, PieceType } from '../chess/core';
 
-interface Style { fill: string; stroke: string; detail: string; eye: string }
+interface Style { fill: string; stroke: string; detail: string; eye: string; accent?: string }
 const WHITE_STYLE: Style = { fill: '#fbfaf6', stroke: '#24262a', detail: '#24262a', eye: '#24262a' };
 const BLACK_STYLE: Style = { fill: '#2c2f35', stroke: '#101114', detail: '#d9dcd6', eye: '#e9ece6' };
+/* Neon: die Figuren bleiben klassisch, nur Details leuchten dezent – Weiß in Cyan, Schwarz in Pink */
+const WHITE_NEON: Style = { fill: '#eceefa', stroke: '#0b0b14', detail: '#43e6f5', eye: '#0b0b14', accent: '#43e6f5' };
+const BLACK_NEON: Style = { fill: '#1d1c2e', stroke: '#a9a6dc', detail: '#ff72d6', eye: '#ff72d6', accent: '#ff72d6' };
+const GLOW_DEFS = '<defs><filter id="n" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><feGaussianBlur stdDeviation="1.3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>';
+
+export type PieceSet = 'klassisch' | 'neon';
+let currentSet: PieceSet = 'klassisch';
+/** Figurensatz wählen (Neon gehört zum Neon-Brett) */
+export function setPieceSet(set: PieceSet) { currentSet = set; }
+export function getPieceSet() { return currentSet; }
 
 const SW = 3.4; // Strichstärke
 
+/** Leuchtende Akzentlinie – nur im Neon-Satz */
+function accent(s: Style, d: string, w = 1.8) {
+  return s.accent ? `<path d="${d}" fill="none" stroke="${s.accent}" stroke-width="${w}" stroke-linecap="round" filter="url(#n)"/>` : '';
+}
 function base(s: Style, x: number, w: number, y = 82, h = 8.5) {
-  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${SW}"/>`;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${SW}"/>` +
+    accent(s, `M${x + 6} ${y + h / 2} H${x + w - 6}`);
 }
 function ring(s: Style, x: number, w: number, y: number, h = 7.5, rx = 2.6) {
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${SW}"/>`;
@@ -19,13 +34,13 @@ function shape(s: Style, d: string) {
   return `<path d="${d}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${SW}" stroke-linejoin="round"/>`;
 }
 function line(s: Style, d: string, w = 2.4) {
-  return `<path d="${d}" fill="none" stroke="${s.detail}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<path d="${d}" fill="none" stroke="${s.detail}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${s.accent ? ' filter="url(#n)"' : ''}/>`;
 }
 
 function pawn(s: Style) {
   return shape(s, 'M31 81 C31 69 39 62 42.5 57 L57.5 57 C61 62 69 69 69 81 Z') +
     base(s, 23, 54) +
-    ring(s, 35, 30, 51, 7, 3.5) +
+    ring(s, 35, 30, 51, 7, 3.5) + accent(s, 'M40.5 54.5 H59.5', 1.6) +
     `<circle cx="50" cy="38" r="13" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${SW}"/>`;
 }
 
@@ -56,7 +71,7 @@ function knight(s: Style) {
       'C44 22.5 34.5 30 29 40 L20.5 52 C18.5 55.5 20.5 60.5 25.5 60.5 ' +
       'C30 60.5 35 57.5 39 55.5 C42 54 45 55 46.5 57.5 ' +
       'C41 63 36 69 35 76 Z') +
-    `<circle cx="43.5" cy="34" r="2.9" fill="${s.eye}"/>` +
+    `<circle cx="43.5" cy="34" r="2.9" fill="${s.eye}"${s.accent ? ' filter="url(#n)"' : ''}/>` +
     `<circle cx="24.6" cy="54.2" r="1.7" fill="${s.eye}"/>` +
     line(s, 'M64.5 30 C69 41 69.5 55 66.5 70', 2.2);
 }
@@ -83,17 +98,18 @@ function king(s: Style) {
 
 const DRAW: Record<PieceType, (s: Style) => string> = { p: pawn, r: rook, b: bishop, n: knight, q: queen, k: king };
 
-export function pieceSvg(color: Color, type: PieceType): string {
-  const s = color === 'w' ? WHITE_STYLE : BLACK_STYLE;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${DRAW[type](s)}</svg>`;
+export function pieceSvg(color: Color, type: PieceType, set: PieceSet = currentSet): string {
+  const neon = set === 'neon';
+  const s = color === 'w' ? (neon ? WHITE_NEON : WHITE_STYLE) : (neon ? BLACK_NEON : BLACK_STYLE);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${neon ? GLOW_DEFS : ''}${DRAW[type](s)}</svg>`;
 }
 
 const cache = new Map<string, string>();
-export function pieceUri(color: Color, type: PieceType): string {
-  const key = color + type;
+export function pieceUri(color: Color, type: PieceType, set: PieceSet = currentSet): string {
+  const key = set + color + type;
   let u = cache.get(key);
   if (!u) {
-    u = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pieceSvg(color, type));
+    u = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pieceSvg(color, type, set));
     cache.set(key, u);
   }
   return u;

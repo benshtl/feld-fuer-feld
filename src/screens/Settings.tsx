@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { Button, Card, Modal, Segmented, Toggle, cx } from '../ui/kit';
+import { Button, Card, Modal, Segmented, Toggle, PieceIcon, cx } from '../ui/kit';
+import type { Color, PieceType } from '../chess/core';
 import { Icon } from '../ui/icons';
-import { useProfile, updateProfile, useCloudState, exportProfile, importProfile, resetProfile, type BoardTheme, type ThemePref } from '../app/store';
+import { useProfile, updateProfile, useCloudState, exportProfile, importProfile, resetProfile, applyThemeChoice, type BoardTheme, type ThemePref } from '../app/store';
 import { PageHeader } from './shared';
 
 const BOARDS: { id: BoardTheme; name: string; light: string; dark: string }[] = [
   { id: 'turnier', name: 'Turnier', light: '#ece5d1', dark: '#7a9b82' },
   { id: 'holz', name: 'Holz', light: '#eed8b3', dark: '#b4855f' },
   { id: 'schiefer', name: 'Schiefer', light: '#dde4ea', dark: '#7f9aab' },
+  { id: 'neon', name: 'Neon', light: '#2b2a47', dark: '#1c1b31' },
 ];
+const PREVIEW: [Color, PieceType][] = [['w', 'k'], ['b', 'q'], ['w', 'n'], ['b', 'b'], ['w', 'r'], ['b', 'p']];
 
 export function SettingsScreen() {
   const p = useProfile();
@@ -42,10 +45,11 @@ export function SettingsScreen() {
         <Card className="p-4 sm:p-5">
           <h2 className="text-[19px] font-bold mb-3">Darstellung</h2>
           <div className="font-semibold mb-2 text-[15px]">Farbschema</div>
-          <Segmented<ThemePref> label="Farbschema" value={s.theme} onChange={(v) => set({ theme: v })}
-            options={[{ value: 'system', label: 'Automatisch', icon: 'monitor' }, { value: 'hell', label: 'Hell', icon: 'sun' }, { value: 'dunkel', label: 'Dunkel', icon: 'moon' }]} />
+          <Segmented<ThemePref> label="Farbschema" value={s.theme} onChange={(v) => updateProfile((pp) => applyThemeChoice(pp.settings, v))}
+            options={[{ value: 'system', label: 'Auto', icon: 'monitor' }, { value: 'hell', label: 'Hell', icon: 'sun' }, { value: 'dunkel', label: 'Dunkel', icon: 'moon' }, { value: 'neon', label: 'Neon', icon: 'spark' }]} />
+          {s.theme === 'neon' && <p className="text-[14px] text-muted mt-2">Dunkles Design mit dezenten Neonfarben. Brett und Figuren leuchten passend dazu.</p>}
           <div className="font-semibold mt-5 mb-2 text-[15px]">Brettfarben</div>
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Brettfarben">
+          <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Brettfarben">
             {BOARDS.map((b) => (
               <button key={b.id} role="radio" aria-checked={s.board === b.id} onClick={() => set({ board: b.id })}
                 className={cx('rounded-xl border-2 p-2 grid gap-1.5 justify-items-center', s.board === b.id ? 'border-brand-2 bg-brand-soft' : 'border-line')}>
@@ -54,6 +58,13 @@ export function SettingsScreen() {
                 </span>
                 <span className="text-[14px] font-semibold">{b.name}</span>
               </button>
+            ))}
+          </div>
+          <div className="mt-3 flex rounded-xl overflow-hidden board-preview" aria-label="Vorschau der Figuren" role="img">
+            {PREVIEW.map(([c, t], i) => (
+              <span key={i} className={cx('flex-1 aspect-square grid place-items-center', i % 2 ? 'sq dark' : 'sq light')}>
+                <PieceIcon color={c} type={t} size={40} />
+              </span>
             ))}
           </div>
           <div className="mt-3 divide-y divide-line">

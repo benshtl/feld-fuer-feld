@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRoute, navigate } from './router';
-import { useProfile, onXp } from './store';
+import { useProfile, onXp, applyThemeChoice } from './store';
+import { setPieceSet } from '../ui/pieces';
 import { Icon } from '../ui/icons';
 import { cx } from '../ui/kit';
 import { Home } from '../screens/Home';
@@ -26,12 +27,16 @@ const NAV = [
 function useTheme() {
   const p = useProfile();
   const { theme, board, anim } = p.settings;
+  // Figurensatz vor dem Zeichnen der Bildschirme festlegen
+  setPieceSet(board === 'neon' ? 'neon' : 'klassisch');
   useEffect(() => {
     const root = document.documentElement;
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const apply = () => {
       let dark: boolean;
-      if (theme === 'dunkel') dark = true;
+      const neon = theme === 'neon';
+      root.classList.toggle('neon', neon);
+      if (theme === 'dunkel' || neon) dark = true;
       else if (theme === 'hell') dark = false;
       else {
         const dt = root.getAttribute('data-theme');
@@ -39,7 +44,7 @@ function useTheme() {
       }
       root.classList.toggle('dark', dark);
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', dark ? '#0e1412' : '#17463a');
+      if (meta) meta.setAttribute('content', neon ? '#0b0b12' : dark ? '#0e1412' : '#17463a');
     };
     apply();
     root.setAttribute('data-board', board);
@@ -102,8 +107,10 @@ export function App() {
 
   const active = (r: string) => (r === 'start' ? route === 'start' || !NAV.some((n) => n.route !== 'start' && base === n.route) && !['optionen'].includes(route) && !isLesson : base === r);
   const cycleTheme = () => {
-    const isDark = document.documentElement.classList.contains('dark');
-    import('./store').then(({ updateProfile }) => updateProfile((pp) => { pp.settings.theme = isDark ? 'hell' : 'dunkel'; }));
+    const root = document.documentElement;
+    const now = root.classList.contains('neon') ? 'neon' : root.classList.contains('dark') ? 'dunkel' : 'hell';
+    const nextTheme = now === 'hell' ? 'dunkel' : now === 'dunkel' ? 'neon' : 'hell';
+    import('./store').then(({ updateProfile }) => updateProfile((pp) => applyThemeChoice(pp.settings, nextTheme)));
   };
 
   if (isLesson) return <div className="min-h-full bg-bg"><XpToast />{screen}</div>;
@@ -125,7 +132,7 @@ export function App() {
         </nav>
         <div className="mt-auto grid gap-1">
           <button onClick={cycleTheme} className="flex items-center gap-3 rounded-xl px-3 min-h-11 text-[15px] font-semibold text-white/75 hover:bg-white/8 hover:text-white">
-            <Icon name="half" size={20} />Hell / Dunkel
+            <Icon name="half" size={20} />Hell / Dunkel / Neon
           </button>
           <button onClick={() => navigate('optionen')} aria-current={route === 'optionen' ? 'page' : undefined}
             className={cx('flex items-center gap-3 rounded-xl px-3 min-h-11 text-[15px] font-semibold', route === 'optionen' ? 'bg-white/14 text-white' : 'text-white/75 hover:bg-white/8 hover:text-white')}>
@@ -141,7 +148,7 @@ export function App() {
           route === 'start' ? 'bg-brand text-brand-ink' : 'bg-bg/95 backdrop-blur border-b border-line')}>
           <button onClick={() => navigate('start')} className="px-1"><Logo light={route === 'start'} /></button>
           <div className="flex items-center gap-1">
-            <button onClick={cycleTheme} aria-label="Hell oder dunkel" className="size-11 grid place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10"><Icon name="half" /></button>
+            <button onClick={cycleTheme} aria-label="Farbschema wechseln: hell, dunkel oder Neon" className="size-11 grid place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10"><Icon name="half" /></button>
             <button onClick={() => navigate('optionen')} aria-label="Einstellungen" className="size-11 grid place-items-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10"><Icon name="sliders" /></button>
           </div>
         </header>
